@@ -1,0 +1,7 @@
+python-dotenv
+langchain
+langchain-chroma
+langchain-openai
+langchain-text-splitters
+fastapi
+uvicorn

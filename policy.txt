@@ -1,0 +1,160 @@
+# NimbusNote General Policies & Knowledge Base
+
+##  Company Overview
+
+* Company: NimbusNote Ltd.
+* Product: Subscription-based team workspace for notes, tasks, and lightweight CRM
+* Plans: Free, Pro, Business, Enterprise
+* Billing Model: Monthly or annual subscription per workspace, optional add-ons
+
+### Document Versioning Convention
+* Policy IDs: BN-### (Billing) | PII-### (PII)
+* KB IDs: KB-BILL-### | KB-PII-###
+
+---
+
+## 📜 POLICY 1: NimbusNote Billing Policy
+Policy ID: BN-POL-001 | Effective Date: 2026-01-01 | Owner: Finance Operations
+Applies to: All NimbusNote customers unless superseded by a signed Enterprise agreement.
+
+### 1. Definitions
+* Workspace: The billing entity. All charges, invoices, and refunds apply at the workspace level.
+* Billing cycle: Monthly or annual recurring period.
+* Renewal date: Date the billing cycle renews.
+* Eligible refund window: The number of days after a charge where a refund can be issued, subject to conditions.
+* Used service: Any of the following within the billing period: >30 minutes of active use by any member, >200 API calls, export of data, or activation of paid add-ons.
+
+### 2. Charges and Renewals
+* BN-001: NimbusNote bills in advance at the start of each billing cycle.
+* BN-002: Renewals occur automatically unless cancelled before the renewal date.
+* BN-003: Customers receive an invoice/receipt by email after a successful charge.
+
+### 3. Trials and Conversions
+* BN-010: Free trials convert to paid plans automatically at the end of the trial unless cancelled beforehand.
+* BN-011: Trial charges are treated as standard charges for refund eligibility.
+
+### 4. Plan Changes and Proration
+* BN-020: Upgrades take effect immediately and are prorated for the remaining cycle.
+* BN-021: Downgrades take effect at the next renewal date.
+* BN-022: Seat increases take effect immediately and may trigger a prorated charge.
+* BN-023: Seat decreases take effect at the next renewal date.
+
+### 5. Refund Policy
+Standard Refunds (BN-100, BN-101, BN-102)
+Valid order_id or invoice_id is required for all refunds. 
+
+* Within 30 days (Unused Service): Eligible for 100% refund of the plan charge
+* Within 30 days (Used Service): Eligible for 50% refund of the plan charge
+* After 30 days: No refunds for plan charges. Provide account credit or escalate for exceptional review.
+
+Non-Refundable Items (BN-110)
+The following are non-refundable by default:
+* One-time professional services
+* Domain purchases
+* Third-party marketplace purchases
+* Usage-based overages (unless a billing error is confirmed)
+
+Exceptional Refunds & High-Value Approvals (BN-120, BN-121, BN-130)
+* Exceptional refunds can be considered for confirmed billing errors, confirmed fraudulent charges, or service outages exceeding published SLAs (Enterprise only).
+* All exceptional refunds must be escalated to Finance Ops.
+* Refunds for charges above USD 1000 require manager approval before issuance.
+
+### 6. Failed Payments and Suspension
+* BN-200: If payment fails, NimbusNote retries up to 3 times over 7 days.
+* BN-201: If unpaid after retries, the workspace may be placed into read-only mode until payment succeeds.
+* BN-202: Data is retained for 30 days after suspension, then may be deleted per retention policy.
+
+### 7. Chargebacks and Disputes
+* BN-300: If a customer initiates a chargeback, NimbusNote may suspend the workspace pending resolution.
+* BN-301: Customers should contact support before filing a chargeback to avoid disruption.
+* BN-302: If resolved in NimbusNote’s favor, service may resume after the outstanding balance is paid.
+
+### 8. Taxes
+* BN-400: Taxes (VAT, GST, sales tax) may apply depending on location.
+* BN-401: Tax exemptions require validated documentation and may not apply retroactively.
+
+### 9. Communication Rules for Billing Outcomes
+* BN-900: Support must not promise outcomes requiring approval. Use conditional language (e.g., “I can request approval” instead of “I will refund you”).
+* BN-901: When issuing a refund, provide the amount, reference ID, and expected processing time (using generic ranges, no guarantees).
+
+---
+
+## 🔒 POLICY 2: PII Handling Policy
+Policy ID: PII-POL-001 | Effective Date: 2026-01-01 | Owner: Security and Compliance
+Applies to: All customer support interactions and internal notes.
+
+### 1. Definitions
+* PII: Information identifying a person (e.g., full name, email, phone, address, IP, billing identifiers).
+* Sensitive PII: Payment card data, government IDs, full DOB, bank account details, authentication secrets.
+
+### 2. Collection Minimization
+* PII-001: Collect only the minimum data needed to resolve the issue.
+* PII-002: Do not request or store sensitive PII in chat, tickets, or internal notes unless approved and supported by a secure channel.
+
+### 3. Verification Data Standards
+Prohibited Data (PII-010) (Never request or store):
+* Full PAN, CVV, full bank account numbers, Gov IDs, passwords, OTPs, API keys
+
+Allowed Verification (PII-020) (Acceptable for verification. If identity verification fails, escalate (PII-021)):
+* Workspace email, workspace name, last 4 digits of card, Invoice/Order ID, billing ZIP
+
+### 4. Redaction and Masking Standards (PII-100, PII-101)
+If a customer shares prohibited data, do not repeat it. Acknowledge safely and ask them to remove it. Mask as follows:
+* Card numbers: Show only last 4 digits (e.g., *** **** **** 1234)
+* Emails: Mask local part (e.g., j***@example.com)
+* Phone: Mask all but last 2 digits (e.g., **-***-**12)
+
+### 5. Secure Channels and Incident Handling (PII-200 to PII-400)
+* Direct customers to the NimbusNote Secure Form for sensitive info; never collect via chat, screenshots, or attachments.
+* Internal notes must be free of prohibited data. If found, redact immediately and escalate to Security for audit logging.
+* Any suspected exposure must be escalated to Security within 1 hour.
+
+---
+
+## 📚 Knowledge Base (KB) Articles
+
+### Billing KB Articles
+
+KB-BILL-001: Understanding your NimbusNote invoice (Updated 2026-01-10)
+* Summary: Invoices generate at the start of each cycle. Line items include plan, seats, add-ons, and tax.
+* FAQ: invoice_id and order_id (a unique ID for each successful charge) are found under Billing Settings → Invoices → Download PDF.
+
+KB-BILL-002: Refund eligibility and timelines (Updated 2026-01-12)
+* Summary: Refunds require an Order/Invoice ID. Within 30 days: 100% (unused) or 50% (used). After 30 days: No refunds for plan charges. Charges over USD 1000 require approval. Refunds process in 5–10 business days post-approval.
+
+KB-BILL-003: Duplicate charges or billing errors (Updated 2026-01-15)
+* Summary: Collect IDs to confirm if charges are duplicates or separate renewals. Confirmed duplicates are eligible for refund. Unclear cases escalate to Finance Ops.
+
+KB-BILL-004: Failed payments and read-only mode (Updated 2026-01-08)
+* Summary: Payments retry over 7 days. Unpaid workspaces enter read-only mode; data is retained for 30 days. Fix by updating payment method or re-running from the invoice page.
+
+KB-BILL-005: Upgrading, downgrading, and proration (Updated 2026-01-14)
+* Summary: Upgrades/seat increases are immediate and prorated. Downgrades take effect at the next renewal.
+
+KB-BILL-006: Cancelling your subscription (Updated 2026-01-13)
+* Summary: Cancellation stops future renewals. Service remains active until the end of the billing cycle. It does not automatically trigger a refund.
+
+KB-BILL-007: Chargebacks and disputes (Updated 2026-01-09)
+* Summary: Chargebacks may suspend workspaces. Contact support first to resolve issues safely.
+
+### PII KB Articles
+
+KB-PII-001: What information support can ask for (Updated 2026-01-11)
+* Allowed: Workspace name/email, Invoice/Order ID, last 4 digits of card, billing postcode. 
+* Not Allowed: Full card/CVV, passwords, OTPs, API keys, Gov IDs.
+
+KB-PII-002: I accidentally shared sensitive information (Updated 2026-01-11)
+* Summary: Support will not repeat it, will ask you to remove it, and will redact it. Customers should contact their bank (if card info shared) or reset credentials (if passwords/keys shared).
+
+KB-PII-003: Secure ways to share billing information (Updated 2026-01-16)
+* Summary: Never send full cards in chat. Use the NimbusNote Secure Form for sensitive updates. Support only ever confirms the last 4 digits.
+
+---
+
+## ✂️ Policy Snippets for Quick Retrieval
+
+SNIP-BILL-REFUND:
+Refunds require invoice_id or order_id. Within 30 days: unused is 100% refund of plan charge, used is 50% refund of plan charge. After 30 days: no refunds for plan charges, offer credit or escalate. Refunds over USD 1000 require approval before refunding.
+
+SNIP-PII-NO-CARD:
+Never request or store full card number or CVV. If shared, do not repeat it and redact. Ask only for last 4 digits and invoice_id or order_id. Use Secure Form for sensitive details.

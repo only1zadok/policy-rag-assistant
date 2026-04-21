@@ -1,0 +1,1118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nimbus Note AI Demo</title>
+    <style>
+      :root {
+        --ink: #0f2438;
+        --ink-soft: #496174;
+        --paper: #f5f6f2;
+        --panel: rgba(255, 255, 255, 0.74);
+        --panel-strong: rgba(255, 255, 255, 0.9);
+        --line: rgba(15, 36, 56, 0.1);
+        --line-strong: rgba(15, 36, 56, 0.16);
+        --accent: #0a7c86;
+        --accent-deep: #075a6d;
+        --accent-glow: rgba(10, 124, 134, 0.16);
+        --warm: #d57146;
+        --warm-soft: rgba(213, 113, 70, 0.14);
+        --shadow: 0 24px 80px rgba(15, 36, 56, 0.14);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+      }
+
+      body {
+        font-family: "IBM Plex Sans", "Avenir Next", "Segoe UI", sans-serif;
+        color: var(--ink);
+        background:
+          radial-gradient(
+            circle at top left,
+            rgba(10, 124, 134, 0.16),
+            transparent 30%
+          ),
+          radial-gradient(
+            circle at bottom right,
+            rgba(213, 113, 70, 0.16),
+            transparent 28%
+          ),
+          linear-gradient(135deg, #eef2ee 0%, #f7f4ef 44%, #ebeeef 100%);
+      }
+
+      .page {
+        width: min(1220px, calc(100% - 28px));
+        margin: 18px auto;
+        padding: 18px;
+        height: calc(100vh - 36px);
+        border: 1px solid var(--line);
+        border-radius: 30px;
+        background: var(--panel);
+        box-shadow: var(--shadow);
+        backdrop-filter: blur(18px);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      .header {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 18px;
+        padding: 6px 6px 14px;
+        flex: 0 0 auto;
+      }
+
+      .eyebrow {
+        margin: 0 0 8px;
+        font-size: 0.76rem;
+        font-weight: 800;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        color: var(--accent-deep);
+      }
+
+      .title {
+        margin: 0;
+        font-size: clamp(2.15rem, 4.8vw, 4.5rem);
+        line-height: 0.93;
+        letter-spacing: -0.05em;
+      }
+
+      .subtitle {
+        max-width: 42rem;
+        margin: 10px 0 0;
+        color: var(--ink-soft);
+        font-size: 1rem;
+        line-height: 1.65;
+      }
+
+      .header-card {
+        width: min(320px, 100%);
+        padding: 18px 20px;
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        background: linear-gradient(
+          180deg,
+          rgba(255, 255, 255, 0.92) 0%,
+          rgba(245, 246, 242, 0.86) 100%
+        );
+      }
+
+      .header-card h2 {
+        margin: 0 0 12px;
+        font-size: 0.86rem;
+        text-transform: uppercase;
+        letter-spacing: 0.14em;
+        color: var(--ink-soft);
+      }
+
+      .header-card p {
+        margin: 0;
+        color: var(--ink-soft);
+        line-height: 1.55;
+      }
+
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1.7fr) minmax(280px, 0.9fr);
+        gap: 18px;
+        flex: 1 1 auto;
+        min-height: 0;
+      }
+
+      .chat-shell,
+      .side-shell {
+        min-height: 0;
+        height: 100%;
+        border: 1px solid var(--line);
+        border-radius: 28px;
+        background: rgba(255, 255, 255, 0.66);
+      }
+
+      .chat-shell {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      .chat-topbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 16px 18px;
+        border-bottom: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.58);
+      }
+
+      .presence {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .presence-mark {
+        width: 12px;
+        height: 12px;
+        border-radius: 999px;
+        background: linear-gradient(135deg, var(--accent), var(--warm));
+        box-shadow: 0 0 0 6px rgba(10, 124, 134, 0.08);
+      }
+
+      .presence strong {
+        display: block;
+        font-size: 0.96rem;
+      }
+
+      .presence span {
+        display: block;
+        color: var(--ink-soft);
+        font-size: 0.86rem;
+      }
+
+      .mode-toggle {
+        display: inline-flex;
+        gap: 8px;
+        padding: 6px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: rgba(245, 246, 242, 0.9);
+      }
+
+      .topbar-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 10px;
+        align-items: center;
+      }
+
+      .mode-option {
+        position: relative;
+      }
+
+      .mode-input {
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .mode-label {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 126px;
+        padding: 10px 16px;
+        border-radius: 999px;
+        font-size: 0.92rem;
+        font-weight: 700;
+        color: var(--ink-soft);
+        cursor: pointer;
+        transition:
+          background-color 160ms ease,
+          color 160ms ease,
+          transform 160ms ease,
+          box-shadow 160ms ease;
+      }
+
+      .mode-input:checked + .mode-label {
+        color: white;
+        background: linear-gradient(
+          135deg,
+          var(--accent) 0%,
+          var(--accent-deep) 100%
+        );
+        box-shadow: 0 12px 28px rgba(7, 90, 109, 0.18);
+      }
+
+      .mode-input:focus-visible + .mode-label {
+        outline: 2px solid rgba(10, 124, 134, 0.35);
+        outline-offset: 2px;
+      }
+
+      .messages {
+        flex: 1;
+        min-height: 0;
+        padding: 22px 18px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        display: grid;
+        gap: 16px;
+        align-content: start;
+        background:
+          linear-gradient(
+            180deg,
+            rgba(255, 255, 255, 0.24),
+            rgba(255, 255, 255, 0)
+          ),
+          radial-gradient(
+            circle at top,
+            rgba(10, 124, 134, 0.06),
+            transparent 55%
+          );
+      }
+
+      .message {
+        display: grid;
+        gap: 8px;
+      }
+
+      .message.user {
+        justify-items: end;
+      }
+
+      .message.assistant,
+      .message.system {
+        justify-items: start;
+      }
+
+      .message-meta {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 6px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--ink-soft);
+      }
+
+      .bubble {
+        max-width: min(78ch, 100%);
+        padding: 16px 18px;
+        border-radius: 24px;
+        border: 1px solid var(--line);
+        white-space: pre-wrap;
+        line-height: 1.7;
+        box-shadow: 0 10px 26px rgba(15, 36, 56, 0.05);
+      }
+
+      .message.system .bubble {
+        background: linear-gradient(
+          180deg,
+          rgba(255, 255, 255, 0.94),
+          rgba(240, 245, 244, 0.88)
+        );
+        border-top-left-radius: 10px;
+      }
+
+      .message.assistant .bubble {
+        background: linear-gradient(
+          180deg,
+          rgba(255, 255, 255, 0.96),
+          rgba(236, 246, 246, 0.88)
+        );
+        border-top-left-radius: 10px;
+      }
+
+      .message.user .bubble {
+        color: white;
+        background: linear-gradient(
+          135deg,
+          var(--accent) 0%,
+          var(--accent-deep) 100%
+        );
+        border-color: transparent;
+        border-top-right-radius: 10px;
+      }
+
+      .typing::after {
+        content: "";
+        display: inline-block;
+        width: 0.68em;
+        height: 1.1em;
+        margin-left: 4px;
+        vertical-align: bottom;
+        border-radius: 2px;
+        background: rgba(10, 124, 134, 0.55);
+        animation: pulse 0.9s ease-in-out infinite;
+      }
+
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 0.25;
+        }
+
+        50% {
+          opacity: 1;
+        }
+      }
+
+      .composer {
+        border-top: 1px solid var(--line);
+        padding: 14px 18px 16px;
+        background: rgba(255, 255, 255, 0.76);
+        flex: 0 0 auto;
+      }
+
+      .composer-form {
+        display: grid;
+        gap: 12px;
+      }
+
+      .input-shell {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 12px;
+        align-items: end;
+        padding: 12px;
+        border: 1px solid var(--line-strong);
+        border-radius: 24px;
+        background: var(--panel-strong);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+      }
+
+      .composer textarea {
+        width: 100%;
+        min-height: 56px;
+        max-height: 180px;
+        resize: none;
+        border: 0;
+        background: transparent;
+        color: var(--ink);
+        font: inherit;
+        line-height: 1.55;
+        padding: 8px 6px;
+      }
+
+      .composer textarea:focus {
+        outline: none;
+      }
+
+      .send-button {
+        border: 0;
+        border-radius: 18px;
+        padding: 14px 18px;
+        font: inherit;
+        font-weight: 800;
+        color: white;
+        background: linear-gradient(135deg, var(--warm) 0%, #bb532f 100%);
+        cursor: pointer;
+        box-shadow: 0 16px 30px rgba(187, 83, 47, 0.24);
+      }
+
+      .send-button:disabled {
+        opacity: 0.62;
+        cursor: wait;
+      }
+
+      .clear-button {
+        border: 1px solid var(--line-strong);
+        border-radius: 999px;
+        padding: 11px 16px;
+        font: inherit;
+        font-weight: 700;
+        color: var(--ink-soft);
+        background: rgba(255, 255, 255, 0.8);
+        cursor: pointer;
+        transition:
+          background-color 160ms ease,
+          color 160ms ease,
+          border-color 160ms ease;
+      }
+
+      .clear-button:hover:not(:disabled) {
+        color: var(--ink);
+        background: rgba(245, 246, 242, 0.96);
+        border-color: rgba(15, 36, 56, 0.22);
+      }
+
+      .clear-button:disabled {
+        opacity: 0.56;
+        cursor: wait;
+      }
+
+      .composer-foot {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 0 4px;
+        color: var(--ink-soft);
+        font-size: 0.88rem;
+      }
+
+      .side-shell {
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        gap: 14px;
+        padding: 16px;
+        min-height: 0;
+      }
+
+      .status-card,
+      .source-panel,
+      .tip-card {
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        background: rgba(255, 255, 255, 0.82);
+      }
+
+      .status-card,
+      .tip-card {
+        padding: 16px 18px;
+      }
+
+      .status-card h2,
+      .source-panel h2,
+      .tip-card h2 {
+        margin: 0 0 10px;
+        font-size: 0.82rem;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--ink-soft);
+      }
+
+      .status-text {
+        margin: 0;
+        color: var(--ink-soft);
+        line-height: 1.6;
+      }
+
+      .status-card.error {
+        background: rgba(255, 239, 233, 0.92);
+        border-color: rgba(146, 45, 31, 0.18);
+      }
+
+      .status-card.error .status-text {
+        color: #922d1f;
+      }
+
+      .source-panel {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .source-panel header {
+        padding: 16px 18px 10px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .source-panel header p {
+        margin: 0;
+        color: var(--ink-soft);
+        line-height: 1.5;
+      }
+
+      .sources {
+        display: grid;
+        min-height: 0;
+        gap: 12px;
+        padding: 14px 16px 16px;
+        overflow-y: auto;
+      }
+
+      .source-card {
+        padding: 14px;
+        border-radius: 18px;
+        border: 1px solid var(--line);
+        background: linear-gradient(
+          180deg,
+          rgba(245, 246, 242, 0.9),
+          rgba(255, 255, 255, 0.94)
+        );
+      }
+
+      .source-meta {
+        margin: 0 0 8px;
+        font-size: 0.84rem;
+        font-weight: 800;
+        color: var(--accent-deep);
+        line-height: 1.45;
+      }
+
+      .source-snippet {
+        margin: 0;
+        color: var(--ink-soft);
+        line-height: 1.55;
+      }
+
+      .empty-sources {
+        margin: auto;
+        padding: 26px 20px 24px;
+        text-align: center;
+        color: var(--ink-soft);
+      }
+
+      .empty-sources strong {
+        display: block;
+        margin-bottom: 8px;
+        color: var(--ink);
+      }
+
+      .tip-card p {
+        margin: 0;
+        color: var(--ink-soft);
+        line-height: 1.65;
+      }
+
+      @media (max-width: 980px) {
+        .page {
+          height: auto;
+          min-height: calc(100vh - 24px);
+          overflow: visible;
+        }
+
+        .layout {
+          grid-template-columns: 1fr;
+        }
+
+        .chat-shell,
+        .side-shell {
+          min-height: auto;
+          height: auto;
+        }
+
+        .messages {
+          min-height: 42vh;
+        }
+      }
+
+      @media (max-width: 720px) {
+        .page {
+          width: min(100% - 16px, 1220px);
+          margin: 8px auto;
+          padding: 12px;
+          border-radius: 22px;
+          min-height: calc(100vh - 16px);
+        }
+
+        .header {
+          padding: 4px 2px 14px;
+        }
+
+        .chat-topbar {
+          padding: 14px;
+        }
+
+        .mode-toggle {
+          width: 100%;
+        }
+
+        .topbar-actions {
+          width: 100%;
+        }
+
+        .mode-option {
+          flex: 1;
+        }
+
+        .mode-label {
+          min-width: 0;
+          width: 100%;
+        }
+
+        .clear-button {
+          width: 100%;
+        }
+
+        .input-shell {
+          grid-template-columns: 1fr;
+        }
+
+        .send-button {
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <header class="header">
+        <div>
+          <p class="eyebrow">Nimbus Note AI</p>
+          <h1 class="title">Support Agent</h1>
+          <p class="subtitle">
+            Use the same prompt in two modes: a grounded RAG path that retrieves
+            policy chunks first, and a direct model path that answers without
+            retrieval.
+          </p>
+        </div>
+      </header>
+
+      <section class="layout">
+        <div class="chat-shell">
+          <div class="chat-topbar">
+            <div class="presence">
+              <div class="presence-mark" aria-hidden="true"></div>
+              <div>
+                <strong>Nimbus Note Assistant</strong>
+                <span></span>
+              </div>
+            </div>
+
+            <div class="topbar-actions">
+              <div class="mode-toggle" aria-label="Answer mode">
+                <div class="mode-option">
+                  <input
+                    class="mode-input"
+                    type="radio"
+                    id="mode-rag"
+                    name="mode"
+                    value="rag"
+                    checked
+                  />
+                  <label class="mode-label" for="mode-rag">Grounded RAG</label>
+                </div>
+
+                <div class="mode-option">
+                  <input
+                    class="mode-input"
+                    type="radio"
+                    id="mode-direct"
+                    name="mode"
+                    value="direct"
+                  />
+                  <label class="mode-label" for="mode-direct">Direct LLM</label>
+                </div>
+              </div>
+
+              <button type="button" id="clear-chat-button" class="clear-button">
+                Clear Chat
+              </button>
+            </div>
+          </div>
+
+          <div class="messages" id="messages" aria-live="polite">
+            <article class="message system">
+              <div class="message-meta">System</div>
+              <div class="bubble">
+                Ask a question about the policy, then switch modes to compare a
+                grounded answer against a direct model answer. Press Enter to
+                send. Use Shift+Enter for a new line.
+              </div>
+            </article>
+          </div>
+
+          <div class="composer">
+            <form id="qa-form" class="composer-form">
+              <div class="input-shell">
+                <label for="question" class="sr-only" hidden>Question</label>
+                <textarea
+                  id="question"
+                  name="question"
+                  placeholder="Ask a question about refunds, billing, privacy, or support..."
+                  required
+                ></textarea>
+                <button type="submit" id="ask-button" class="send-button">
+                  Send
+                </button>
+              </div>
+
+              <div class="composer-foot">
+                <span
+                  >Enter sends your message. Shift+Enter adds a new line.</span
+                >
+                <span></span>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <aside class="side-shell">
+          <section id="status-card" class="status-card">
+            <h2>Status</h2>
+            <p id="status-text" class="status-text">Ready.</p>
+          </section>
+
+          <section class="source-panel" id="sources-panel">
+            <header>
+              <h2>Grounding Sources</h2>
+              <p>
+                Retrieved chunks for the latest grounded answer appear here so
+                you can quickly verify what the model saw.
+              </p>
+            </header>
+
+            <div id="sources" class="sources">
+              <div class="empty-sources" id="empty-sources">
+                <strong>No sources yet.</strong>
+                Ask in grounded mode to inspect retrieved policy chunks.
+              </div>
+            </div>
+          </section>
+        </aside>
+      </section>
+    </main>
+
+    <script>
+      const form = document.getElementById("qa-form");
+      const questionInput = document.getElementById("question");
+      const askButton = document.getElementById("ask-button");
+      const clearChatButton = document.getElementById("clear-chat-button");
+      const messages = document.getElementById("messages");
+      const statusCard = document.getElementById("status-card");
+      const statusText = document.getElementById("status-text");
+      const sources = document.getElementById("sources");
+      const modeInputs = Array.from(
+        document.querySelectorAll('input[name="mode"]'),
+      );
+      const systemMessage =
+        "Ask a question about the policy, then switch modes to compare a grounded answer against a direct model answer. Press Enter to send. Use Shift+Enter for a new line.";
+      let activeMode = getSelectedMode();
+
+      function getSelectedMode() {
+        const checkedMode = document.querySelector(
+          'input[name="mode"]:checked',
+        );
+        return checkedMode ? checkedMode.value : "rag";
+      }
+
+      function getModeLabel(mode) {
+        return "Support Agent";
+      }
+
+      function getStreamEndpoint(mode) {
+        return mode === "direct" ? "/api/direct/ask/stream" : "/api/ask/stream";
+      }
+
+      function getStatusMessage(mode) {
+        if (mode === "direct") {
+          return "Sending your question straight to the model.";
+        }
+
+        return "Retrieving policy chunks, then generating the answer.";
+      }
+
+      function getSuccessMessage(mode) {
+        if (mode === "direct") {
+          return "Direct answer finished streaming.";
+        }
+
+        return "Grounded answer finished streaming.";
+      }
+
+      function getEmptySourcesMarkup(mode, variant = "initial") {
+        if (mode === "direct") {
+          return `
+            <div class="empty-sources">
+              <strong>No retrieval in direct mode.</strong>
+              The answer is generated straight from the model without consulting the Chroma index.
+            </div>
+          `;
+        }
+
+        if (variant === "no-results") {
+          return `
+            <div class="empty-sources">
+              <strong>No source chunks were returned.</strong>
+              The retriever did not find supporting policy passages for the latest question.
+            </div>
+          `;
+        }
+
+        return `
+          <div class="empty-sources">
+            <strong>No sources yet.</strong>
+            Ask in grounded mode to inspect retrieved policy chunks.
+          </div>
+        `;
+      }
+
+      function buildInitialMessagesMarkup() {
+        return `
+          <article class="message system">
+            <div class="message-meta">System</div>
+            <div class="bubble">${systemMessage}</div>
+          </article>
+        `;
+      }
+
+      function createModeSnapshot(mode) {
+        return {
+          messagesHtml: buildInitialMessagesMarkup(),
+          sourcesHtml: getEmptySourcesMarkup(mode),
+          statusMessage: "Ready.",
+          statusIsError: false,
+        };
+      }
+
+      const modeSnapshots = {
+        rag: createModeSnapshot("rag"),
+        direct: createModeSnapshot("direct"),
+      };
+
+      function scrollMessagesToBottom(behavior = "auto") {
+        try {
+          messages.scrollTo({
+            top: messages.scrollHeight,
+            behavior,
+          });
+        } catch (_error) {
+          messages.scrollTop = messages.scrollHeight;
+        }
+      }
+
+      function applyModeSnapshot(mode) {
+        const snapshot = modeSnapshots[mode];
+        messages.innerHTML = snapshot.messagesHtml;
+        sources.innerHTML = snapshot.sourcesHtml;
+        statusText.textContent = snapshot.statusMessage;
+        statusCard.classList.toggle("error", snapshot.statusIsError);
+        scrollMessagesToBottom("auto");
+      }
+
+      function syncActiveModeSnapshot() {
+        modeSnapshots[activeMode] = {
+          messagesHtml: messages.innerHTML,
+          sourcesHtml: sources.innerHTML,
+          statusMessage: statusText.textContent,
+          statusIsError: statusCard.classList.contains("error"),
+        };
+      }
+
+      function setModeToggleDisabled(disabled) {
+        for (const input of modeInputs) {
+          input.disabled = disabled;
+        }
+
+        clearChatButton.disabled = disabled;
+      }
+
+      function focusQuestionInputWithoutJump() {
+        try {
+          questionInput.focus({ preventScroll: true });
+        } catch (_error) {
+          questionInput.focus();
+        }
+      }
+
+      function clearModeConversation(mode) {
+        modeSnapshots[mode] = createModeSnapshot(mode);
+      }
+
+      function setStatus(message, isError = false) {
+        statusText.textContent = message;
+        statusCard.classList.toggle("error", isError);
+        syncActiveModeSnapshot();
+      }
+
+      function parseSseBlock(block) {
+        const lines = block.split("\n");
+        let eventName = "message";
+        const dataLines = [];
+
+        for (const line of lines) {
+          if (line.startsWith("event:")) {
+            eventName = line.slice(6).trim();
+          } else if (line.startsWith("data:")) {
+            dataLines.push(line.slice(5).trim());
+          }
+        }
+
+        if (!dataLines.length) {
+          return null;
+        }
+
+        return {
+          event: eventName,
+          data: JSON.parse(dataLines.join("\n")),
+        };
+      }
+
+      function createMessage(role, label, content = "") {
+        const wrapper = document.createElement("article");
+        wrapper.className = `message ${role}`;
+
+        const meta = document.createElement("div");
+        meta.className = "message-meta";
+        meta.textContent = label;
+
+        const bubble = document.createElement("div");
+        bubble.className = "bubble";
+        bubble.textContent = content;
+
+        wrapper.appendChild(meta);
+        wrapper.appendChild(bubble);
+        messages.appendChild(wrapper);
+        scrollMessagesToBottom("smooth");
+        syncActiveModeSnapshot();
+
+        return bubble;
+      }
+
+      function renderSources(sourceItems, mode) {
+        sources.innerHTML = "";
+
+        if (mode === "direct") {
+          sources.innerHTML = getEmptySourcesMarkup(mode);
+          syncActiveModeSnapshot();
+          return;
+        }
+
+        if (!sourceItems.length) {
+          sources.innerHTML = getEmptySourcesMarkup(mode, "no-results");
+          syncActiveModeSnapshot();
+          return;
+        }
+
+        for (const source of sourceItems) {
+          const card = document.createElement("article");
+          card.className = "source-card";
+          card.innerHTML = `
+            <p class="source-meta">
+              ${source.document_name} | chunk_index=${source.chunk_index} | start_index=${source.start_index}
+            </p>
+            <p class="source-snippet">${source.snippet}</p>
+          `;
+          sources.appendChild(card);
+        }
+
+        syncActiveModeSnapshot();
+      }
+
+      for (const input of modeInputs) {
+        input.addEventListener("change", () => {
+          syncActiveModeSnapshot();
+          activeMode = getSelectedMode();
+          applyModeSnapshot(activeMode);
+          focusQuestionInputWithoutJump();
+        });
+      }
+
+      clearChatButton.addEventListener("click", () => {
+        clearModeConversation(activeMode);
+        applyModeSnapshot(activeMode);
+        focusQuestionInputWithoutJump();
+      });
+
+      applyModeSnapshot(activeMode);
+
+      questionInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+
+          if (!askButton.disabled) {
+            form.requestSubmit();
+          }
+        }
+      });
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        const question = questionInput.value.trim();
+        const mode = getSelectedMode();
+        activeMode = mode;
+
+        if (!question) {
+          setStatus("Please enter a question before submitting.", true);
+          return;
+        }
+
+        askButton.disabled = true;
+        questionInput.disabled = true;
+        setModeToggleDisabled(true);
+        setStatus(getStatusMessage(mode));
+
+        createMessage("user", "You", question);
+        const assistantBubble = createMessage(
+          "assistant",
+          getModeLabel(mode),
+          "",
+        );
+        assistantBubble.classList.add("typing");
+        syncActiveModeSnapshot();
+
+        renderSources([], mode);
+
+        try {
+          const response = await fetch(getStreamEndpoint(mode), {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ question, k: 5 }),
+          });
+
+          if (!response.ok) {
+            let errorMessage = "Request failed.";
+
+            try {
+              const payload = await response.json();
+              errorMessage = payload.detail || errorMessage;
+            } catch (_error) {
+              errorMessage = response.statusText || errorMessage;
+            }
+
+            throw new Error(errorMessage);
+          }
+
+          if (!response.body) {
+            throw new Error("Streaming is not available in this browser.");
+          }
+
+          questionInput.value = "";
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+
+          while (true) {
+            const { value, done } = await reader.read();
+            buffer += decoder.decode(value || new Uint8Array(), {
+              stream: !done,
+            });
+
+            const parts = buffer.split("\n\n");
+            buffer = parts.pop() || "";
+
+            for (const part of parts) {
+              const parsed = parseSseBlock(part.trim());
+              if (!parsed) {
+                continue;
+              }
+
+              if (parsed.event === "sources") {
+                renderSources(parsed.data.sources || [], mode);
+              } else if (parsed.event === "token") {
+                assistantBubble.textContent += parsed.data.text || "";
+                syncActiveModeSnapshot();
+                scrollMessagesToBottom("auto");
+              } else if (parsed.event === "error") {
+                throw new Error(
+                  parsed.data.message || "Streaming request failed.",
+                );
+              } else if (parsed.event === "done") {
+                assistantBubble.classList.remove("typing");
+                syncActiveModeSnapshot();
+                setStatus(getSuccessMessage(mode));
+              }
+            }
+
+            if (done) {
+              break;
+            }
+          }
+        } catch (error) {
+          assistantBubble.classList.remove("typing");
+          assistantBubble.textContent =
+            "The request could not be completed. Check the status card for details.";
+          syncActiveModeSnapshot();
+          setStatus(error.message || "Unexpected client error.", true);
+        } finally {
+          askButton.disabled = false;
+          questionInput.disabled = false;
+          setModeToggleDisabled(false);
+          syncActiveModeSnapshot();
+          focusQuestionInputWithoutJump();
+          scrollMessagesToBottom("auto");
+        }
+      });
+    </script>
+  </body>
+</html>
