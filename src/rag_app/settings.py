@@ -10,6 +10,7 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 ENV_FILE_PATH = BASE_DIR / ".env"
 DATA_DIR = BASE_DIR / "data"
 RAW_DATA_DIR = DATA_DIR / "raw"
+FIXTURES_DIR = DATA_DIR / "fixtures"
 CHROMA_DIR = DATA_DIR / "chroma"
 CHROMA_COLLECTION_NAME = "policy_chunks"
 DEFAULT_POLICY_FILE_PATH = RAW_DATA_DIR / "policy.txt"

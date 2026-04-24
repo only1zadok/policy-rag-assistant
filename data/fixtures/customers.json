@@ -1,0 +1,22 @@
+[
+  {
+    "customer_id": "cus_ada_001",
+    "full_name": "Ada Moreno",
+    "email": "ada@nimbusnote.test"
+  },
+  {
+    "customer_id": "cus_ben_002",
+    "full_name": "Ben Carter",
+    "email": "ben@nimbusnote.test"
+  },
+  {
+    "customer_id": "cus_chloe_003",
+    "full_name": "Chloe Singh",
+    "email": "chloe@nimbusnote.test"
+  },
+  {
+    "customer_id": "cus_diego_004",
+    "full_name": "Diego Alvarez",
+    "email": "diego@nimbusnote.test"
+  }
+]

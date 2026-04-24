@@ -1,0 +1,42 @@
+[
+  {
+    "order_id": "ord_ada_1001",
+    "customer_id": "cus_ada_001",
+    "invoice_id": "inv_ada_9001",
+    "charge_amount_usd": 240.0,
+    "charge_date": "2026-04-10",
+    "service_used": true,
+    "refund_status": "not_requested",
+    "order_status": "active"
+  },
+  {
+    "order_id": "ord_ben_1002",
+    "customer_id": "cus_ben_002",
+    "invoice_id": "inv_ben_9002",
+    "charge_amount_usd": 480.0,
+    "charge_date": "2026-04-18",
+    "service_used": false,
+    "refund_status": "not_requested",
+    "order_status": "active"
+  },
+  {
+    "order_id": "ord_chloe_1003",
+    "customer_id": "cus_chloe_003",
+    "invoice_id": "inv_chloe_9003",
+    "charge_amount_usd": 1290.0,
+    "charge_date": "2026-03-01",
+    "service_used": true,
+    "refund_status": "not_requested",
+    "order_status": "active"
+  },
+  {
+    "order_id": "ord_diego_1004",
+    "customer_id": "cus_diego_004",
+    "invoice_id": "inv_diego_9004",
+    "charge_amount_usd": 96.0,
+    "charge_date": "2026-02-15",
+    "service_used": false,
+    "refund_status": "not_requested",
+    "order_status": "active"
+  }
+]
