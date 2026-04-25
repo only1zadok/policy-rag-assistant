@@ -1,95 +1,65 @@
 # Policy RAG Assistant
 
-A hands-on Retrieval-Augmented Generation (RAG) project built with Python, LangChain, OpenAI, and ChromaDB.
+Policy RAG Assistant is a local Python prototype for demonstrating how a Retrieval-Augmented Generation system can be extended into a policy-aware support workflow.
 
-This repository shows how to build a simple but complete policy-question answering assistant on top of your own document data. The app takes a local text document such as `policy.txt`, breaks it into chunks, converts those chunks into embeddings, stores them in a persistent local Chroma vector database, and then uses retrieval to give the language model only the most relevant context for each question.
+The project started as a step-by-step RAG build using Python, LangChain, OpenAI, and ChromaDB. It now includes three demo modes:
 
-The result is a system that can answer questions about a policy document in a way that is much more grounded than a plain prompt-to-model workflow. Instead of asking the model to rely on its general training alone, the app first searches your indexed document and then answers from the retrieved policy content.
+- Grounded RAG: answers from a local policy document through retrieval.
+- Direct LLM: sends the question straight to the chat model with no retrieval.
+- RAG + Policy + Tools: runs a support-chat workflow with customer verification, policy retrieval, PII screening, refund policy decisions, and deterministic billing tools.
 
-This project is useful if you want to:
+This is intentionally a prototype. It uses local files and JSON fixtures, not a production database or payment processor.
 
-- learn the core RAG pipeline step by step
-- understand how chunking, embeddings, retrieval, and prompting fit together
-- compare grounded answers against direct LLM answers
-- run a local demo with a browser UI and streaming responses
-- use a small codebase as a starter template for future document assistants
+## What This Project Demonstrates
 
-The repository includes:
+The repository shows how to build a small but explainable AI support system in layers:
 
-- a terminal-based RAG app
-- a terminal-based direct LLM app with no retrieval
-- a temporary FastAPI + chat-style frontend for demo purposes
-- a grounded-vs-direct comparison flow so you can show why retrieval matters
+- Load and chunk a local policy document.
+- Embed chunks with OpenAI embeddings.
+- Store chunks in a persistent local Chroma vector store.
+- Retrieve relevant policy evidence before generation.
+- Compare grounded RAG answers with direct model answers.
+- Add synthetic customer, order, and invoice data.
+- Use repositories and services around JSON fixtures.
+- Screen for prohibited PII before running tools.
+- Apply deterministic billing policy before and after refund quotes.
+- Orchestrate a human-style support flow through FastAPI.
+- Demo all three modes through one temporary browser UI.
 
-## Project Overview
+## Important Safety Note
 
-At a practical level, this project is a policy support assistant. A user asks a natural-language question such as:
+This project is for learning, demonstration, and MSc prototype work.
 
-- "What does the policy say about refunds?"
-- "What happens after a failed payment?"
-- "Is this charge refundable after 30 days?"
+It does not connect to a real billing system. It does not issue real refunds. The billing service returns deterministic typed responses from local fixture data only.
 
-The system then:
-
-1. searches the indexed policy chunks for the most relevant passages
-2. builds a prompt from those retrieved passages
-3. asks the model to answer from that supplied context
-4. returns both the answer and the source chunks used
-
-That makes the app a good teaching project for understanding retrieval-first AI systems, and also a useful demo for showing the difference between:
-
-- a grounded RAG answer tied to your own document
-- a direct model answer that does not use retrieval
-
-## Key Features
-
-- Persistent local Chroma vector store so you do not have to re-embed on every run
-- Configurable chunking with overlap for better retrieval continuity
-- Dedicated retriever module separated from the answer generation module
-- Strict prompt-based grounding for the RAG answer path
-- Direct non-RAG comparison mode for demos and testing
-- FastAPI endpoints for grounded and direct modes
-- Streaming browser demo with separate conversation histories per mode
-- Simple architecture that is easy to read, explain, and extend
-
-## What This Project Does
-
-At a high level, the app works like this:
-
-1. Load a local text document such as `policy.txt`
-2. Split that document into overlapping chunks
-3. Convert those chunks into embeddings
-4. Store the embeddings and chunk metadata in a local persistent Chroma database
-5. When a question comes in, retrieve the most relevant chunks
-6. Send only those chunks to the LLM as context
-7. Return an answer grounded in the retrieved policy text
-
-The goal is to answer policy questions using your own source document instead of relying only on the model's general knowledge.
-
-## Why There Are Two Answer Modes
-
-This repo intentionally includes two modes:
-
-- `Grounded RAG`
-  Uses retrieval first, then answers from retrieved policy context
-- `Direct LLM`
-  Sends the question straight to the model with no retrieval
-
-This makes it easy to demonstrate the value of RAG:
-
-- grounded mode should reflect the indexed source document
-- direct mode may answer from general model knowledge instead
+Never commit a real `.env` file or real customer data. The included records are synthetic.
 
 ## Tech Stack
 
 - Python
+- FastAPI
+- Uvicorn
 - LangChain
 - LangChain OpenAI
 - LangChain Chroma
+- LangChain text splitters
 - OpenAI API
 - ChromaDB
-- FastAPI
-- Uvicorn
+- Pydantic
+- Python unittest
+- Plain HTML, CSS, and JavaScript for the temporary demo UI
+
+## Current Models
+
+The app is configured in [settings.py](src/rag_app/settings.py).
+
+- Chat model: `gpt-4o-mini`
+- Embedding model: `text-embedding-3-small`
+- Chunk size: `1000`
+- Chunk overlap: `200`
+- Chroma collection: `policy_chunks`
+- Chroma directory: `data/chroma/`
+- Fixture directory: `data/fixtures/`
 
 ## Project Structure
 
@@ -100,448 +70,514 @@ RAG1/
 ├── readme.md
 ├── requirements.txt
 ├── data/
-│   └── chroma/
-│       ├── chroma.sqlite3
-│       └── <chroma index files>
-└── src/
-    ├── __init__.py
-    └── rag_app/
-        ├── __init__.py
-        ├── demo_api.py
-        ├── demo_frontend/
-        │   └── index.html
-        ├── indexing.py
-        ├── ingestion.py
-        ├── main.py
-        ├── main_direct.py
-        ├── qa_chain.py
-        ├── retriever.py
-        └── settings.py
+│   └── fixtures/
+│       ├── customers.json
+│       ├── invoices.json
+│       ├── orders.json
+│       └── overwrite
+├── src/
+│   ├── __init__.py
+│   └── rag_app/
+│       ├── __init__.py
+│       ├── billing_service.py
+│       ├── context_service.py
+│       ├── demo_api.py
+│       ├── demo_frontend/
+│       │   └── index.html
+│       ├── indexing.py
+│       ├── ingestion.py
+│       ├── main.py
+│       ├── main_direct.py
+│       ├── models/
+│       │   ├── __init__.py
+│       │   └── support.py
+│       ├── policy_engine.py
+│       ├── qa_chain.py
+│       ├── repositories/
+│       │   ├── __init__.py
+│       │   └── support.py
+│       ├── retriever.py
+│       ├── settings.py
+│       ├── support_chat.py
+│       └── support_orchestrator.py
+└── tests/
+    ├── test_billing_api.py
+    ├── test_billing_service.py
+    ├── test_context_service.py
+    ├── test_pii_policy.py
+    ├── test_policy_engine.py
+    ├── test_repositories.py
+    ├── test_support_chat.py
+    ├── test_support_orchestrator.py
+    └── test_support_refund_flow.py
 ```
 
-## Core Files Explained
+The local Chroma database is generated under `data/chroma/`. It is ignored by git because it is a rebuildable local artifact.
 
-### `src/rag_app/settings.py`
+## Installation
 
-Central configuration for the app.
-
-This file defines:
-
-- where the source policy file lives
-- where Chroma is stored on disk
-- the embedding model
-- the chat model
-- chunk size and chunk overlap
-
-Current important values:
-
-- `EMBEDDING_MODEL = "text-embedding-3-small"`
-- `CHAT_MODEL = "gpt-4o-mini"`
-- `CHUNK_SIZE = 1000`
-- `CHUNK_OVERLAP = 200`
-
-### `src/rag_app/ingestion.py`
-
-Handles document loading and chunking.
-
-Responsibilities:
-
-- load a local `.txt` file into a LangChain `Document`
-- create a `RecursiveCharacterTextSplitter`
-- split the document into chunks
-- add chunk metadata such as `chunk_index`
-
-This is the Phase 2 part of the pipeline.
-
-### `src/rag_app/indexing.py`
-
-Builds the vector store.
-
-Responsibilities:
-
-- load the chunked policy documents from ingestion
-- initialize OpenAI embeddings
-- create stable chunk IDs like `policy.txt:0`
-- create or rebuild the local Chroma index
-- persist everything under `data/chroma/`
-
-This is the Phase 3 part of the pipeline.
-
-Important behavior:
-
-- running the indexing module directly rebuilds the Chroma index from scratch
-- that means the old local index is deleted and recreated
-
-### `src/rag_app/retriever.py`
-
-Loads the persisted Chroma database and exposes a retriever.
-
-Responsibilities:
-
-- load the existing Chroma store from disk
-- reuse the same embedding setup used during indexing
-- return a retriever configured for similarity search
-
-This is the Phase 4 part of the pipeline.
-
-### `src/rag_app/qa_chain.py`
-
-Defines the grounded question-answering logic.
-
-Responsibilities:
-
-- initialize the OpenAI chat model
-- define the prompt template
-- format retrieved documents into prompt context
-- run the final answer generation chain
-
-This is the Phase 5 part of the pipeline.
-
-### `src/rag_app/main.py`
-
-Terminal-based grounded RAG application.
-
-This is the main CLI entry point for the real RAG flow.
-
-It:
-
-- validates startup requirements
-- accepts user questions in a loop
-- retrieves relevant chunks
-- generates a grounded answer
-- prints the answer plus compact source lines
-
-### `src/rag_app/main_direct.py`
-
-Terminal-based non-grounded comparison mode.
-
-This file sends user questions directly to the model with no retrieval layer.
-
-Use it when you want to compare:
-
-- RAG answer quality
-- direct model answer quality
-- source-grounded behavior vs non-grounded behavior
-
-### `src/rag_app/demo_api.py`
-
-Temporary FastAPI layer for demoing the app in the browser.
-
-It exposes:
-
-- grounded API endpoints
-- direct API endpoints
-- streaming endpoints for both modes
-- the temporary demo frontend
-
-This file is intentionally separated from the core RAG pipeline so it can be removed later with minimal impact.
-
-### `src/rag_app/demo_frontend/index.html`
-
-Temporary single-page chat UI for demoing the RAG system.
-
-Features include:
-
-- chat-style interface
-- grounded/direct mode switching
-- independent chat history per mode
-- per-mode clear chat behavior
-- streaming answers
-- source display for grounded mode
-
-## How The Data Flows
-
-Here is the full grounded flow from question to answer:
-
-1. User asks a question
-2. `retriever.py` embeds the query and searches Chroma
-3. Chroma returns the top matching chunks
-4. `qa_chain.py` formats those chunks into context
-5. the prompt tells the LLM to answer from that context
-6. the answer is returned with supporting sources
-
-So the order is:
-
-`question -> retrieval -> prompt context -> LLM answer`
-
-That retrieval-before-generation order is the core idea behind RAG.
-
-## Local Setup
-
-### 1. Create and activate a virtual environment
-
-macOS/Linux:
+Create and activate a virtual environment:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-### 2. Install dependencies
+Install dependencies:
 
 ```bash
-python3 -m pip install -r requirements.txt
+pip install -r requirements.txt
 ```
 
-### 3. Create your `.env` file
+Create a local `.env` file in the project root:
 
-Create a file named `.env` in the project root:
-
-```env
+```bash
 OPENAI_API_KEY=your_openai_api_key_here
 ```
 
-### 4. Make sure your source document exists
+The `.env` file is intentionally ignored by git.
 
-The app currently looks for:
+## Build The RAG Index
 
-- `data/raw/policy.txt`, or
-- root-level `policy.txt` as a fallback
-
-In this repo, `policy.txt` is already present at the root.
-
-## How To Build The Vector Database
-
-Before retrieval can work, you need to build the Chroma index.
-
-Run:
+Before running grounded RAG or the browser demo, build the local Chroma index:
 
 ```bash
 .venv/bin/python -m src.rag_app.indexing
 ```
 
-What this does:
+This reads the configured policy file, chunks it, embeds each chunk, and stores the vectors in `data/chroma/`.
 
-- loads `policy.txt`
-- splits it into chunks
-- embeds the chunks
-- rebuilds the local Chroma DB under `data/chroma/`
+By design, the current indexing flow rebuilds the local Chroma index from scratch when run directly.
 
-Expected output looks like:
+## Run The Terminal Apps
 
-```text
-Starting indexing...
-This run rebuilds the local Chroma index from scratch.
-Stored 12 chunks in Chroma.
-Collection name: policy_chunks
-Chroma data saved to: /.../data/chroma
-```
-
-## How To Run The Terminal Apps
-
-### Grounded RAG terminal app
+Run the grounded RAG terminal app:
 
 ```bash
 .venv/bin/python -m src.rag_app.main
 ```
 
-This is the real RAG version.
-
-Use it when you want:
-
-- grounded answers
-- retrieved supporting chunks
-- simple terminal testing
-
-### Direct LLM terminal app
+Run the direct non-grounded terminal app:
 
 ```bash
 .venv/bin/python -m src.rag_app.main_direct
 ```
 
-This bypasses retrieval and sends the question directly to the model.
+Use these two modes to compare a retrieval-grounded answer with a plain model answer.
 
-Use it when you want:
+## Run The FastAPI Demo
 
-- a comparison baseline
-- a demo of why grounding matters
-
-## How To Run The FastAPI Demo
-
-### Start the server
-
-```bash
-.venv/bin/uvicorn src.rag_app.demo_api:app --host 127.0.0.1 --port 8000
-```
-
-### Start with auto-reload during development
+Start the server:
 
 ```bash
 .venv/bin/uvicorn src.rag_app.demo_api:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-### Open the app
+Open the browser demo:
 
 ```text
 http://127.0.0.1:8000
 ```
 
-### Health check
+Open the FastAPI docs:
 
-```bash
-curl http://127.0.0.1:8000/health
+```text
+http://127.0.0.1:8000/docs
 ```
 
-### Stop the server
+Stop the server with `Ctrl+C` in the terminal where Uvicorn is running.
 
-In the terminal where it is running:
+## Browser Demo Modes
 
-```bash
-Ctrl + C
+The temporary UI in [index.html](src/rag_app/demo_frontend/index.html) has three modes.
+
+### Grounded RAG
+
+This mode calls:
+
+```text
+POST /api/ask/stream
 ```
 
-If the port is already in use:
+Flow:
 
-```bash
-lsof -n -P -iTCP:8000 -sTCP:LISTEN
-kill <PID>
+1. User asks a policy question.
+2. The app retrieves relevant chunks from Chroma.
+3. The QA chain answers using the retrieved context.
+4. The UI streams the answer and shows compact source information.
+
+### Direct LLM
+
+This mode calls:
+
+```text
+POST /api/direct/ask/stream
 ```
 
-## API Endpoints
+Flow:
 
-### Grounded endpoints
+1. User asks a question.
+2. The app sends the question straight to the chat model.
+3. No retrieval, source grounding, policy engine, or billing tools are used.
 
-- `POST /api/ask`
-- `POST /api/ask/stream`
+This mode exists so the demo can show the difference between grounded and ungrounded answers.
 
-These use:
+### RAG + Policy + Tools
 
-- retrieval
-- Chroma
-- source-grounded context
+This mode calls:
 
-### Direct endpoints
-
-- `POST /api/direct/ask`
-- `POST /api/direct/ask/stream`
-
-These do not use retrieval.
-
-They send the question straight to the model.
-
-## How To Demo Grounding
-
-A simple demo flow:
-
-1. Run indexing against `policy.txt`
-2. Start the FastAPI demo
-3. Ask a question in `Grounded RAG`
-4. Look at the source cards shown for the answer
-5. Ask the same question in `Direct LLM`
-6. Compare the differences
-
-This is especially useful when:
-
-- the policy contains very specific rules
-- the direct model might answer from general knowledge
-- you want to show that the grounded answer is tied to retrieved source text
-
-## How To Inspect The Chroma Database
-
-Chroma persists under:
-
-`data/chroma/`
-
-The most human-readable file is:
-
-`data/chroma/chroma.sqlite3`
-
-You can inspect it with **DB Browser for SQLite**.
-
-Important note:
-
-- `chroma.sqlite3` is the readable SQLite layer
-- the `.bin` files are Chroma’s internal vector index files and are not meant for direct reading
-
-You can also inspect chunks from Python:
-
-```bash
-.venv/bin/python - <<'PY'
-from src.rag_app.retriever import load_vector_store
-
-data = load_vector_store().get(include=["documents", "metadatas"])
-
-for i, (chunk_id, doc, meta) in enumerate(
-    zip(data["ids"], data["documents"], data["metadatas"]), start=1
-):
-    print(f"\nChunk {i}: {chunk_id}")
-    print(f"Metadata: {meta}")
-    print(f"Text: {doc[:400]}")
-PY
+```text
+POST /api/support/chat
 ```
 
-## Common Errors And Fixes
+Flow:
 
-### `OPENAI_API_KEY is missing`
+1. The support chat creates or resumes a session.
+2. The assistant asks for the account email or order ID when account-specific help is needed.
+3. If an order ID is provided first, the app remembers it as pending.
+4. The email is resolved through the customer repository.
+5. The order ID is confirmed against the verified account.
+6. The support orchestrator screens for prohibited PII.
+7. It retrieves policy evidence from the existing RAG layer.
+8. It creates a structured `ActionPlan`.
+9. The policy engine evaluates whether a tool may run.
+10. Billing tools quote, issue, decline, or create an approval ticket.
+11. The response is returned in a conversational support-agent style.
 
-Cause:
+Each UI mode keeps its own chat history so the grounded RAG, direct LLM, and support workflow conversations do not mix.
 
-- `.env` is missing
-- the key is not set correctly
+## Main FastAPI Routes
 
-Fix:
+Health and frontend:
 
-- add `OPENAI_API_KEY` to `.env`
+```text
+GET  /
+GET  /health
+```
 
-### `Source document not found`
+Grounded RAG:
 
-Cause:
+```text
+POST /api/ask
+POST /api/ask/stream
+```
 
-- `policy.txt` is missing
+Direct LLM:
 
-Fix:
+```text
+POST /api/direct/ask
+POST /api/direct/ask/stream
+```
 
-- restore the file
-- rerun indexing
+Support chat:
 
-### `Chroma index not found`
+```text
+POST /api/support/chat
+```
 
-Cause:
+Billing tools:
 
-- indexing has not been run yet
+```text
+POST /api/billing/refund/quote
+POST /api/billing/refund/issue
+POST /api/billing/approval-ticket
+```
 
-Fix:
+## Example API Calls
+
+Ask a grounded RAG question:
 
 ```bash
+curl -X POST http://127.0.0.1:8000/api/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question":"What does the refund policy say?","k":5}'
+```
+
+Ask a direct LLM question:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/direct/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question":"What does the refund policy say?"}'
+```
+
+Start a support session:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/support/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message":"hello"}'
+```
+
+Continue a support session with an email:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/support/chat \
+  -H "Content-Type: application/json" \
+  -d '{"session_id":"sess_from_previous_response","message":"ada@nimbusnote.test"}'
+```
+
+Continue with an order ID:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/support/chat \
+  -H "Content-Type: application/json" \
+  -d '{"session_id":"sess_from_previous_response","message":"ord_ada_1001"}'
+```
+
+## Synthetic Customers
+
+The support workflow uses four synthetic customers from `data/fixtures`.
+
+| Customer | Email | Order | Demo Behavior |
+| --- | --- | --- | --- |
+| Ada Moreno | `ada@nimbusnote.test` | `ord_ada_1001` | Recent used service, eligible up to 50% |
+| Ben Carter | `ben@nimbusnote.test` | `ord_ben_1002` | Recent unused service, eligible up to 100% |
+| Chloe Singh | `chloe@nimbusnote.test` | `ord_chloe_1003` | Older high-value case, routes to manager approval |
+| Diego Alvarez | `diego@nimbusnote.test` | `ord_diego_1004` | Older low-value case, normal refund is declined |
+
+The `data/fixtures/overwrite` file contains a reset copy of the fixture data for manual restoration during demos.
+
+## Refund Policy Constants
+
+The deterministic billing policy is implemented in [billing_service.py](src/rag_app/billing_service.py).
+
+- Within 30 days and unused service: refund up to 100%.
+- Within 30 days and used service: refund up to 50%.
+- After 30 days: normal refunds are not allowed.
+- Requested amounts above `$1000.00`: manager approval required.
+
+The demo uses a fixed date:
+
+```text
+2026-04-24
+```
+
+That keeps tests and demo outcomes deterministic.
+
+## How The RAG Layer Works
+
+The RAG pipeline is split across small modules.
+
+[ingestion.py](src/rag_app/ingestion.py) loads the local policy text and splits it into overlapping chunks.
+
+[indexing.py](src/rag_app/indexing.py) embeds the chunks and writes them to a persistent Chroma store.
+
+[retriever.py](src/rag_app/retriever.py) loads Chroma from disk and exposes a similarity-search retriever.
+
+[qa_chain.py](src/rag_app/qa_chain.py) formats retrieved chunks into prompt context and asks the model to answer from that supplied context.
+
+This separation makes the pipeline easier to reason about:
+
+```text
+policy.txt
+  -> ingestion
+  -> chunking
+  -> embeddings
+  -> Chroma
+  -> retriever
+  -> prompt
+  -> answer
+```
+
+## How The Support Workflow Works
+
+The support workflow is layered on top of the existing RAG modules instead of replacing them.
+
+[support_chat.py](src/rag_app/support_chat.py) owns session bootstrap:
+
+- creates or resumes an in-memory support session
+- handles greeting and conversational front-door messages
+- accepts email-first or order-ID-first flow
+- stores a pending order ID if the user provides it before email verification
+- asks for email before exposing account-specific details
+- confirms the order belongs to the verified account
+
+[context_service.py](src/rag_app/context_service.py) builds a `CustomerContext` from repositories.
+
+[repositories/support.py](src/rag_app/repositories/support.py) reads local JSON fixtures and provides lookup methods.
+
+[policy_engine.py](src/rag_app/policy_engine.py) handles:
+
+- billing rule decisions
+- pre-tool policy evaluation
+- post-quote policy evaluation
+- PII screening and safe refusal
+
+[support_orchestrator.py](src/rag_app/support_orchestrator.py) runs the full state machine:
+
+```text
+session check
+  -> customer context check
+  -> PII screen
+  -> RAG evidence retrieval
+  -> structured action plan
+  -> pre-tool policy evaluation
+  -> refund quote if needed
+  -> post-quote policy evaluation
+  -> issue refund, create ticket, decline, or answer only
+  -> customer-friendly response
+```
+
+## PII Screening
+
+The support flow screens user messages before normal billing tools run.
+
+The detector flags:
+
+- full payment card numbers
+- CVV or CVC patterns
+- government-ID-like values
+
+If prohibited PII is detected, the workflow stops and returns a safe refusal asking the user to remove the sensitive data and continue with order or invoice information.
+
+## Typed Domain Models
+
+The typed support models live in [models/support.py](src/rag_app/models/support.py).
+
+Important models include:
+
+- `CustomerContext`
+- `SupportSession`
+- `RefundQuoteResponse`
+- `RefundIssueResponse`
+- `ApprovalTicket`
+- `ActionPlan`
+- `BillingPolicyDecision`
+- `PiiScreeningResult`
+- `ToolObservation`
+- `EvidenceSummary`
+- `PolicySummary`
+- `SupportTurnResult`
+- `TraceRecord`
+
+These models keep the prototype explicit and make orchestration results easier to test.
+
+## Running Tests
+
+Run the full test suite:
+
+```bash
+.venv/bin/python -m unittest discover -s tests
+```
+
+Current expected result:
+
+```text
+61 tests OK
+```
+
+Run a focused test file:
+
+```bash
+.venv/bin/python -m unittest tests.test_support_chat
+.venv/bin/python -m unittest tests.test_support_refund_flow
+.venv/bin/python -m unittest tests.test_policy_engine
+```
+
+## Development Workflow
+
+A typical local workflow is:
+
+```bash
+source .venv/bin/activate
 .venv/bin/python -m src.rag_app.indexing
+.venv/bin/uvicorn src.rag_app.demo_api:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-### Port `8000` already in use
+Then open:
 
-Fix:
+```text
+http://127.0.0.1:8000
+```
+
+Before committing:
 
 ```bash
-lsof -n -P -iTCP:8000 -sTCP:LISTEN
-kill <PID>
+.venv/bin/python -m unittest discover -s tests
+git status -sb
 ```
 
-## Current Model Settings
+## Files You Should Not Commit
 
-At the time of writing, the app uses:
+The repository ignores:
 
-- chat model: `gpt-4o-mini`
-- embedding model: `text-embedding-3-small`
+- `.env`
+- `.venv/`
+- `data/chroma/`
+- Python cache files
+- local tooling caches
+- operating-system files such as `.DS_Store`
 
-These values live in `src/rag_app/settings.py`.
+That keeps secrets, generated vectors, and local machine artifacts out of GitHub.
 
-## Important Notes
+## Current Limitations
 
-- the demo frontend is temporary and isolated from the core RAG pipeline
-- `data/chroma/` is ignored in git and can be rebuilt locally
-- `.env` is ignored in git and should never be committed
-- `policy.txt` is currently committed as sample source content
+- Sessions are stored in memory and reset when the FastAPI process restarts.
+- Fixture repositories read JSON files instead of a real database.
+- Billing tools are deterministic and do not persist real refund state.
+- The browser UI is temporary and intentionally isolated from the core RAG modules.
+- The direct LLM mode is intentionally ungrounded and should not be used for policy-sensitive decisions.
+- The support orchestrator is a prototype state machine, not production compliance infrastructure.
 
-## Suggested Next Improvements
+## Why This Architecture Matters
 
-If you continue building this project, strong next steps would be:
+The project separates concerns deliberately:
 
-- improve the prompt and fallback behavior
-- add tests for chunking, retrieval, and prompt formatting
-- add a script to inspect chunks in a friendlier way
-- add a proper API client layer for the frontend
-- replace the temporary demo frontend with a more durable UI
-- improve repo hygiene with a fuller `README`, screenshots, and sample prompts
+- RAG retrieves evidence.
+- The planner proposes the next action.
+- The policy engine decides what is allowed.
+- Billing tools perform deterministic domain actions.
+- The orchestrator controls the order of operations.
+- The UI only calls backend routes and displays results.
 
-## License / Usage
+This structure makes it easier to explain, test, and extend the system without turning the whole app into one giant prompt or one giant route handler.
 
-This project is currently a personal learning and demo repository. Add a license if you want to make reuse terms explicit.
+## Suggested Demo Script
+
+Use the browser UI and switch between the three modes.
+
+In Direct LLM mode, ask a policy question and observe that no sources are shown.
+
+In Grounded RAG mode, ask the same question and observe that retrieved source chunks are shown.
+
+In RAG + Policy + Tools mode, try:
+
+```text
+hello
+ord_ada_1001
+ada@nimbusnote.test
+please process the eligible refund
+```
+
+Then try:
+
+```text
+hello
+diego@nimbusnote.test
+ord_diego_1004
+please refund 50 dollars
+```
+
+The first flow should move toward an eligible refund outcome. The second should be declined under the after-30-days rule.
+
+## Project Status
+
+Current implementation includes:
+
+- complete local RAG pipeline
+- persistent Chroma indexing
+- terminal RAG app
+- terminal direct LLM app
+- FastAPI demo server
+- streaming grounded and direct endpoints
+- temporary three-mode browser UI
+- JSON fixture repositories
+- deterministic billing service
+- billing FastAPI routes
+- policy engine with billing and PII rules
+- support-chat session layer
+- support orchestrator with RAG, policy, and tool calling
+- integration and unit tests for the support workflow
+
+The next natural phase would be improving verification, persistence, audit traces, and the frontend architecture for a more production-like demo.
