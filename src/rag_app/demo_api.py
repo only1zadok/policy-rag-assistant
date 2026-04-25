@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Iterator
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -21,23 +22,90 @@ if __package__ in {None, ""}:
         get_direct_answer_chain,
         validate_startup as validate_direct_startup,
     )
+    from src.rag_app.billing_service import (
+        BillingRecordMismatchError,
+        BillingService,
+        InvalidRefundAmountError,
+    )
+    from src.rag_app.context_service import ContextService
+    from src.rag_app.models import (
+        ApprovalTicket,
+        RefundIssueResponse,
+        RefundQuoteResponse,
+    )
     from src.rag_app.qa_chain import FALLBACK_ANSWER, format_documents, get_answer_chain
+    from src.rag_app.repositories import (
+        CustomerRepository,
+        InvoiceNotFoundError,
+        InvoiceRepository,
+        OrderNotFoundError,
+        OrderRepository,
+    )
     from src.rag_app.retriever import get_retriever
     from src.rag_app.settings import CHROMA_DIR, OPENAI_API_KEY, POLICY_FILE_PATH
+    from src.rag_app.support_chat import (
+        InMemorySupportSessionStore,
+        SupportChatRequest,
+        SupportChatResponse,
+        SupportChatSessionService,
+        SupportSessionNotFoundError,
+    )
+    from src.rag_app.support_orchestrator import SupportOrchestrator
 else:
     from .main_direct import (
         generate_direct_answer,
         get_direct_answer_chain,
         validate_startup as validate_direct_startup,
     )
+    from .billing_service import (
+        BillingRecordMismatchError,
+        BillingService,
+        InvalidRefundAmountError,
+    )
+    from .context_service import ContextService
+    from .models import ApprovalTicket, RefundIssueResponse, RefundQuoteResponse
     from .qa_chain import FALLBACK_ANSWER, format_documents, get_answer_chain
+    from .repositories import (
+        CustomerRepository,
+        InvoiceNotFoundError,
+        InvoiceRepository,
+        OrderNotFoundError,
+        OrderRepository,
+    )
     from .retriever import get_retriever
     from .settings import CHROMA_DIR, OPENAI_API_KEY, POLICY_FILE_PATH
+    from .support_chat import (
+        InMemorySupportSessionStore,
+        SupportChatRequest,
+        SupportChatResponse,
+        SupportChatSessionService,
+        SupportSessionNotFoundError,
+    )
+    from .support_orchestrator import SupportOrchestrator
 
 
 FRONTEND_PATH = Path(__file__).resolve().parent / "demo_frontend" / "index.html"
 
 app = FastAPI(title="RAG Demo API", version="0.1.0")
+support_chat_service = SupportChatSessionService(
+    session_store=InMemorySupportSessionStore(),
+    context_service=ContextService(
+        customer_repository=CustomerRepository(),
+        order_repository=OrderRepository(),
+        invoice_repository=InvoiceRepository(),
+    ),
+    support_orchestrator=SupportOrchestrator(),
+)
+billing_service = BillingService(
+    order_repository=OrderRepository(),
+    invoice_repository=InvoiceRepository(),
+)
+BILLING_HTTP_ERRORS = (
+    BillingRecordMismatchError,
+    InvalidRefundAmountError,
+    OrderNotFoundError,
+    InvoiceNotFoundError,
+)
 
 
 class AskRequest(BaseModel):
@@ -55,6 +123,24 @@ class SourcePreview(BaseModel):
 class AskResponse(BaseModel):
     answer: str
     sources: list[SourcePreview]
+
+
+class RefundQuoteRequest(BaseModel):
+    order_id: str = Field(..., min_length=1)
+    invoice_id: str = Field(..., min_length=1)
+    requested_amount_usd: Decimal = Field(..., gt=Decimal("0"))
+
+
+class RefundIssueRequest(BaseModel):
+    order_id: str = Field(..., min_length=1)
+    invoice_id: str = Field(..., min_length=1)
+    amount_usd: Decimal = Field(..., gt=Decimal("0"))
+
+
+class ApprovalTicketRequest(BaseModel):
+    order_id: str = Field(..., min_length=1)
+    requested_amount_usd: Decimal = Field(..., gt=Decimal("0"))
+    reason: str = Field(..., min_length=3, max_length=500)
 
 
 def validate_demo_startup() -> None:
@@ -159,6 +245,17 @@ def generate_direct_demo_answer(question: str) -> AskResponse:
     return AskResponse(answer=answer, sources=[])
 
 
+def raise_billing_http_error(exc: Exception) -> None:
+    """Map known service/repository failures into explicit HTTP errors."""
+    if isinstance(exc, (OrderNotFoundError, InvoiceNotFoundError)):
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    if isinstance(exc, (BillingRecordMismatchError, InvalidRefundAmountError)):
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    raise exc
+
+
 def stream_direct_demo_answer(question: str) -> Iterator[str]:
     """Stream a direct non-grounded answer without retrieval or sources."""
     try:
@@ -186,6 +283,57 @@ def healthcheck() -> dict[str, str]:
     """Small health endpoint for manual testing."""
     validate_demo_startup()
     return {"status": "ok"}
+
+
+@app.post("/api/support/chat", response_model=SupportChatResponse)
+def support_chat(payload: SupportChatRequest) -> SupportChatResponse:
+    """Create or resume a support session and collect customer email first."""
+    try:
+        return support_chat_service.handle_turn(
+            message=payload.message,
+            session_id=payload.session_id,
+        )
+    except SupportSessionNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/billing/refund/quote", response_model=RefundQuoteResponse)
+def quote_refund(payload: RefundQuoteRequest) -> RefundQuoteResponse:
+    """Quote the policy-limited refund amount without issuing money."""
+    try:
+        return billing_service.quote_refund(
+            order_id=payload.order_id,
+            invoice_id=payload.invoice_id,
+            requested_amount_usd=payload.requested_amount_usd,
+        )
+    except BILLING_HTTP_ERRORS as exc:
+        raise_billing_http_error(exc)
+
+
+@app.post("/api/billing/refund/issue", response_model=RefundIssueResponse)
+def issue_refund(payload: RefundIssueRequest) -> RefundIssueResponse:
+    """Issue a refund only from explicit order, invoice, and amount parameters."""
+    try:
+        return billing_service.issue_refund(
+            order_id=payload.order_id,
+            invoice_id=payload.invoice_id,
+            amount_usd=payload.amount_usd,
+        )
+    except BILLING_HTTP_ERRORS as exc:
+        raise_billing_http_error(exc)
+
+
+@app.post("/api/billing/approval-ticket", response_model=ApprovalTicket)
+def create_approval_ticket(payload: ApprovalTicketRequest) -> ApprovalTicket:
+    """Create a deterministic manager-approval ticket for a requested refund."""
+    try:
+        return billing_service.create_approval_ticket(
+            order_id=payload.order_id,
+            requested_amount_usd=payload.requested_amount_usd,
+            reason=payload.reason,
+        )
+    except BILLING_HTTP_ERRORS as exc:
+        raise_billing_http_error(exc)
 
 
 @app.post("/api/ask", response_model=AskResponse)

@@ -14,6 +14,24 @@ RefundStatus = Literal[
     "requires_approval",
     "declined",
 ]
+SupportStage = Literal["awaiting_email", "awaiting_order", "intent"]
+BillingFinalAction = Literal[
+    "answer_only",
+    "quote_only",
+    "issue_refund",
+    "create_ticket",
+    "decline",
+]
+SupportOrchestrationFinalAction = Literal[
+    "answer_only",
+    "quote_only",
+    "issue_refund",
+    "create_ticket",
+    "decline",
+    "pii_refusal",
+    "needs_customer_context",
+]
+PiiType = Literal["card_number", "cvv", "government_id"]
 
 
 class StrictBaseModel(BaseModel):
@@ -62,6 +80,17 @@ class CustomerContext(StrictBaseModel):
     charge_date: date
     service_used: bool
     refund_status: RefundStatus
+
+
+class SupportSession(StrictBaseModel):
+    session_id: str
+    customer_email: str | None = None
+    customer_id: str | None = None
+    pending_order_id: str | None = None
+    active_order_id: str | None = None
+    active_invoice_id: str | None = None
+    current_stage: SupportStage = "awaiting_email"
+    trace_id: str
 
 
 class RefundQuoteResponse(StrictBaseModel):
@@ -121,12 +150,56 @@ class PolicyDecision(StrictBaseModel):
     user_message: str | None = None
 
 
+class BillingPolicyDecision(StrictBaseModel):
+    final_action: BillingFinalAction
+    allowed: bool
+    max_refund_amount_usd: Decimal
+    requires_approval: bool
+    decline_reason: str | None = None
+    policy_refs: list[str] = Field(default_factory=list)
+
+
+class PiiScreeningResult(StrictBaseModel):
+    safe_to_continue: bool
+    should_stop: bool
+    detected_types: list[PiiType] = Field(default_factory=list)
+    redacted_text: str
+    refusal_message: str | None = None
+    policy_refs: list[str] = Field(default_factory=list)
+
+
+class EvidenceSummary(StrictBaseModel):
+    retrieved_count: int
+    source_refs: list[str] = Field(default_factory=list)
+    snippets: list[str] = Field(default_factory=list)
+
+
+class PolicySummary(StrictBaseModel):
+    pii_safe: bool
+    final_action: SupportOrchestrationFinalAction
+    allowed: bool
+    requires_approval: bool
+    decline_reason: str | None = None
+    policy_refs: list[str] = Field(default_factory=list)
+    pii_detected_types: list[PiiType] = Field(default_factory=list)
+    pretool_decision: BillingPolicyDecision | None = None
+    post_quote_decision: BillingPolicyDecision | None = None
+
+
 class ToolObservation(StrictBaseModel):
     tool_name: str
     status: Literal["not_called", "success", "failed", "blocked"]
     input_summary: dict[str, Any] = Field(default_factory=dict)
     output_summary: dict[str, Any] = Field(default_factory=dict)
     error_message: str | None = None
+
+
+class SupportTurnResult(StrictBaseModel):
+    assistant_message: str
+    evidence_summary: EvidenceSummary
+    policy_summary: PolicySummary
+    tool_summary: ToolObservation
+    action_plan: ActionPlan | None = None
 
 
 class VerificationResult(StrictBaseModel):

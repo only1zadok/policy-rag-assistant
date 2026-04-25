@@ -638,9 +638,8 @@
           <p class="eyebrow">Nimbus Note AI</p>
           <h1 class="title">Support Agent</h1>
           <p class="subtitle">
-            Use the same prompt in two modes: a grounded RAG path that retrieves
-            policy chunks first, and a direct model path that answers without
-            retrieval.
+            Compare three backend paths: grounded RAG, direct LLM, and the full
+            RAG + policy + tool-calling refund workflow.
           </p>
         </div>
       </header>
@@ -652,7 +651,7 @@
               <div class="presence-mark" aria-hidden="true"></div>
               <div>
                 <strong>Nimbus Note Assistant</strong>
-                <span></span>
+                <span id="route-caption">RAG + Policy + Tools route</span>
               </div>
             </div>
 
@@ -665,7 +664,6 @@
                     id="mode-rag"
                     name="mode"
                     value="rag"
-                    checked
                   />
                   <label class="mode-label" for="mode-rag">Grounded RAG</label>
                 </div>
@@ -680,6 +678,20 @@
                   />
                   <label class="mode-label" for="mode-direct">Direct LLM</label>
                 </div>
+
+                <div class="mode-option">
+                  <input
+                    class="mode-input"
+                    type="radio"
+                    id="mode-support"
+                    name="mode"
+                    value="support"
+                    checked
+                  />
+                  <label class="mode-label" for="mode-support"
+                    >RAG + Policy + Tools</label
+                  >
+                </div>
               </div>
 
               <button type="button" id="clear-chat-button" class="clear-button">
@@ -692,9 +704,10 @@
             <article class="message system">
               <div class="message-meta">System</div>
               <div class="bubble">
-                Ask a question about the policy, then switch modes to compare a
-                grounded answer against a direct model answer. Press Enter to
-                send. Use Shift+Enter for a new line.
+                RAG + Policy + Tools mode is active. Ask for a refund and I’ll
+                behave like a support agent: first I’ll ask for your demo
+                customer email, then ask you to confirm the order ID, then
+                retrieve policy evidence and run the refund workflow.
               </div>
             </article>
           </div>
@@ -727,22 +740,25 @@
         <aside class="side-shell">
           <section id="status-card" class="status-card">
             <h2>Status</h2>
-            <p id="status-text" class="status-text">Ready.</p>
+            <p id="status-text" class="status-text">
+              Ready in RAG + Policy + Tools mode.
+            </p>
           </section>
 
           <section class="source-panel" id="sources-panel">
             <header>
-              <h2>Grounding Sources</h2>
+              <h2>Route Trace</h2>
               <p>
-                Retrieved chunks for the latest grounded answer appear here so
-                you can quickly verify what the model saw.
+                Retrieved chunks, policy decisions, session context, and tool
+                outputs appear here depending on the selected demo route.
               </p>
             </header>
 
             <div id="sources" class="sources">
               <div class="empty-sources" id="empty-sources">
-                <strong>No sources yet.</strong>
-                Ask in grounded mode to inspect retrieved policy chunks.
+                <strong>No workflow trace yet.</strong>
+                In RAG + Policy + Tools mode, start with a refund question and
+                the app should ask for your demo customer email.
               </div>
             </div>
           </section>
@@ -759,22 +775,57 @@
       const statusCard = document.getElementById("status-card");
       const statusText = document.getElementById("status-text");
       const sources = document.getElementById("sources");
+      const routeCaption = document.getElementById("route-caption");
       const modeInputs = Array.from(
         document.querySelectorAll('input[name="mode"]'),
       );
-      const systemMessage =
-        "Ask a question about the policy, then switch modes to compare a grounded answer against a direct model answer. Press Enter to send. Use Shift+Enter for a new line.";
       let activeMode = getSelectedMode();
 
       function getSelectedMode() {
         const checkedMode = document.querySelector(
           'input[name="mode"]:checked',
         );
-        return checkedMode ? checkedMode.value : "rag";
+        return checkedMode ? checkedMode.value : "support";
       }
 
       function getModeLabel(mode) {
         return "Support Agent";
+      }
+
+      function getModeCaption(mode) {
+        if (mode === "direct") {
+          return "Direct LLM route: no retrieval, no policy, no tools";
+        }
+
+        if (mode === "support") {
+          return "RAG + Policy + Tools route: session, context, policy, billing tools";
+        }
+
+        return "Grounded RAG route: retrieval plus answer generation";
+      }
+
+      function getModeIntroMessage(mode) {
+        if (mode === "direct") {
+          return "Direct LLM mode is active. Your message goes straight to the language model. This intentionally skips retrieval, customer context, policy checks, and billing tools so you can compare the ungrounded behavior.";
+        }
+
+        if (mode === "support") {
+          return "RAG + Policy + Tools mode is active. Ask for a refund and I’ll behave like a support agent: first I’ll ask for your demo customer email, then ask you to confirm the order ID, then retrieve policy evidence and run the refund workflow. Demo emails: ada@nimbusnote.test, ben@nimbusnote.test, chloe@nimbusnote.test, diego@nimbusnote.test.";
+        }
+
+        return "Grounded RAG mode is active. Your question is sent to the Chroma retriever first, then the answer is generated from retrieved policy chunks. This mode does not load customer context and does not call billing tools.";
+      }
+
+      function getReadyMessage(mode) {
+        if (mode === "direct") {
+          return "Ready in Direct LLM mode.";
+        }
+
+        if (mode === "support") {
+          return "Ready in RAG + Policy + Tools mode.";
+        }
+
+        return "Ready in Grounded RAG mode.";
       }
 
       function getStreamEndpoint(mode) {
@@ -786,12 +837,20 @@
           return "Sending your question straight to the model.";
         }
 
+        if (mode === "support") {
+          return "Running support workflow: session, PII, retrieval, policy, and tools.";
+        }
+
         return "Retrieving policy chunks, then generating the answer.";
       }
 
       function getSuccessMessage(mode) {
         if (mode === "direct") {
           return "Direct answer finished streaming.";
+        }
+
+        if (mode === "support") {
+          return "Support workflow completed.";
         }
 
         return "Grounded answer finished streaming.";
@@ -803,6 +862,15 @@
             <div class="empty-sources">
               <strong>No retrieval in direct mode.</strong>
               The answer is generated straight from the model without consulting the Chroma index.
+            </div>
+          `;
+        }
+
+        if (mode === "support") {
+          return `
+            <div class="empty-sources">
+              <strong>No workflow trace yet.</strong>
+              Ask for a refund. The support workflow should ask for email first, then show context, retrieved evidence, policy decisions, and tool output here.
             </div>
           `;
         }
@@ -824,27 +892,29 @@
         `;
       }
 
-      function buildInitialMessagesMarkup() {
+      function buildInitialMessagesMarkup(mode) {
         return `
           <article class="message system">
             <div class="message-meta">System</div>
-            <div class="bubble">${systemMessage}</div>
+            <div class="bubble">${getModeIntroMessage(mode)}</div>
           </article>
         `;
       }
 
       function createModeSnapshot(mode) {
         return {
-          messagesHtml: buildInitialMessagesMarkup(),
+          messagesHtml: buildInitialMessagesMarkup(mode),
           sourcesHtml: getEmptySourcesMarkup(mode),
-          statusMessage: "Ready.",
+          statusMessage: getReadyMessage(mode),
           statusIsError: false,
+          supportSessionId: null,
         };
       }
 
       const modeSnapshots = {
         rag: createModeSnapshot("rag"),
         direct: createModeSnapshot("direct"),
+        support: createModeSnapshot("support"),
       };
 
       function scrollMessagesToBottom(behavior = "auto") {
@@ -864,11 +934,13 @@
         sources.innerHTML = snapshot.sourcesHtml;
         statusText.textContent = snapshot.statusMessage;
         statusCard.classList.toggle("error", snapshot.statusIsError);
+        routeCaption.textContent = getModeCaption(mode);
         scrollMessagesToBottom("auto");
       }
 
       function syncActiveModeSnapshot() {
         modeSnapshots[activeMode] = {
+          ...modeSnapshots[activeMode],
           messagesHtml: messages.innerHTML,
           sourcesHtml: sources.innerHTML,
           statusMessage: statusText.textContent,
@@ -946,10 +1018,27 @@
         return bubble;
       }
 
+      function createSourceCard(metaText, bodyText) {
+        const card = document.createElement("article");
+        card.className = "source-card";
+
+        const meta = document.createElement("p");
+        meta.className = "source-meta";
+        meta.textContent = metaText;
+
+        const snippet = document.createElement("p");
+        snippet.className = "source-snippet";
+        snippet.textContent = bodyText;
+
+        card.appendChild(meta);
+        card.appendChild(snippet);
+        return card;
+      }
+
       function renderSources(sourceItems, mode) {
         sources.innerHTML = "";
 
-        if (mode === "direct") {
+        if (mode === "direct" || mode === "support") {
           sources.innerHTML = getEmptySourcesMarkup(mode);
           syncActiveModeSnapshot();
           return;
@@ -962,18 +1051,136 @@
         }
 
         for (const source of sourceItems) {
-          const card = document.createElement("article");
-          card.className = "source-card";
-          card.innerHTML = `
-            <p class="source-meta">
-              ${source.document_name} | chunk_index=${source.chunk_index} | start_index=${source.start_index}
-            </p>
-            <p class="source-snippet">${source.snippet}</p>
-          `;
-          sources.appendChild(card);
+          sources.appendChild(
+            createSourceCard(
+              `${source.document_name} | chunk_index=${source.chunk_index} | start_index=${source.start_index}`,
+              source.snippet,
+            ),
+          );
         }
 
         syncActiveModeSnapshot();
+      }
+
+      function renderSupportTrace(payload) {
+        sources.innerHTML = "";
+
+        const turnResult = payload.turn_result;
+
+        if (!turnResult) {
+          if (payload.customer_context) {
+            sources.appendChild(
+              createSourceCard(
+                "Account context",
+                "Account verified. Order details stay hidden until the user confirms the order ID.",
+              ),
+            );
+          } else {
+            sources.innerHTML = getEmptySourcesMarkup("support");
+          }
+
+          syncActiveModeSnapshot();
+          return;
+        }
+
+        const evidence = turnResult.evidence_summary;
+        const policy = turnResult.policy_summary;
+        const tool = turnResult.tool_summary;
+
+        sources.appendChild(
+          createSourceCard(
+            `Evidence | retrieved=${evidence.retrieved_count}`,
+            evidence.source_refs.length
+              ? `Sources: ${evidence.source_refs.join(", ")}`
+              : "No policy chunks were retrieved for this turn.",
+          ),
+        );
+
+        if (evidence.snippets.length) {
+          for (const [index, snippet] of evidence.snippets.entries()) {
+            sources.appendChild(
+              createSourceCard(`Evidence snippet ${index + 1}`, snippet),
+            );
+          }
+        }
+
+        sources.appendChild(
+          createSourceCard(
+            "Policy decision",
+            [
+              `final_action=${policy.final_action}`,
+              `allowed=${policy.allowed}`,
+              `requires_approval=${policy.requires_approval}`,
+              policy.decline_reason
+                ? `decline_reason=${policy.decline_reason}`
+                : null,
+              policy.policy_refs.length
+                ? `policy_refs=${policy.policy_refs.join(", ")}`
+                : null,
+              policy.pii_detected_types.length
+                ? `pii_detected=${policy.pii_detected_types.join(", ")}`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" | "),
+          ),
+        );
+
+        sources.appendChild(
+          createSourceCard(
+            "Tool call",
+            [
+              `tool=${tool.tool_name}`,
+              `status=${tool.status}`,
+              Object.keys(tool.output_summary || {}).length
+                ? `output=${JSON.stringify(tool.output_summary)}`
+                : null,
+              tool.error_message ? `error=${tool.error_message}` : null,
+            ]
+              .filter(Boolean)
+              .join(" | "),
+          ),
+        );
+
+        syncActiveModeSnapshot();
+      }
+
+      async function sendSupportWorkflowMessage(question, assistantBubble) {
+        const response = await fetch("/api/support/chat", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            message: question,
+            session_id: modeSnapshots.support.supportSessionId,
+          }),
+        });
+
+        if (!response.ok) {
+          let errorMessage = "Support workflow request failed.";
+
+          try {
+            const payload = await response.json();
+            errorMessage = payload.detail || errorMessage;
+          } catch (_error) {
+            errorMessage = response.statusText || errorMessage;
+          }
+
+          throw new Error(errorMessage);
+        }
+
+        const payload = await response.json();
+
+        if (payload.session && payload.session.session_id) {
+          modeSnapshots.support.supportSessionId = payload.session.session_id;
+        }
+
+        questionInput.value = "";
+        assistantBubble.classList.remove("typing");
+        assistantBubble.textContent = payload.assistant_message || "";
+        renderSupportTrace(payload);
+        setStatus(getSuccessMessage("support"));
       }
 
       for (const input of modeInputs) {
@@ -1032,6 +1239,11 @@
         renderSources([], mode);
 
         try {
+          if (mode === "support") {
+            await sendSupportWorkflowMessage(question, assistantBubble);
+            return;
+          }
+
           const response = await fetch(getStreamEndpoint(mode), {
             method: "POST",
             headers: {
