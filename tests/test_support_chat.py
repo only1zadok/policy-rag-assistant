@@ -43,8 +43,11 @@ class SupportChatSessionTests(unittest.TestCase):
         self.assertEqual(response.session.current_stage, "awaiting_email")
         self.assertIsNone(response.session.customer_id)
         self.assertIn("Sure", response.assistant_message)
-        self.assertIn("within 30 days", response.assistant_message.lower())
-        self.assertIn("specific order", response.assistant_message)
+        self.assertIn("refund policy", response.assistant_message)
+        self.assertIn("verify your email and order ID", response.assistant_message)
+        self.assertNotIn("50%", response.assistant_message)
+        self.assertNotIn("100%", response.assistant_message)
+        self.assertNotIn("30 days", response.assistant_message.lower())
 
     def test_first_message_without_email_creates_session_and_asks_for_email(self) -> None:
         service = build_service()

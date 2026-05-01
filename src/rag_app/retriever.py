@@ -5,7 +5,6 @@ from pathlib import Path
 
 from langchain_chroma import Chroma
 
-# Support both `python -m src.rag_app.retriever` and direct script execution.
 if __package__ in {None, ""}:
     project_root = Path(__file__).resolve().parents[2]
     if str(project_root) not in sys.path:
@@ -19,14 +18,11 @@ else:
 
 
 def load_vector_store() -> Chroma:
-    """Load the existing persistent Chroma vector store from disk."""
     if not CHROMA_DIR.exists():
         raise FileNotFoundError(
             f"Chroma directory not found: {CHROMA_DIR.resolve()}. Run indexing first."
         )
 
-    # Reuse the same collection name and embedding configuration that were used
-    # during indexing so query embeddings live in the same vector space.
     return Chroma(
         collection_name=CHROMA_COLLECTION_NAME,
         embedding_function=get_embeddings(),
@@ -35,10 +31,7 @@ def load_vector_store() -> Chroma:
 
 
 def get_retriever(k: int = 5):
-    """Return a similarity-search retriever over the persistent Chroma store."""
     vector_store = load_vector_store()
-    # LangChain wraps the raw vector store in a retriever object so the rest of
-    # the app can ask for "relevant documents" through a standard interface.
     return vector_store.as_retriever(
         search_type="similarity",
         search_kwargs={"k": k},
@@ -46,7 +39,6 @@ def get_retriever(k: int = 5):
 
 
 def _build_snippet(text: str, max_length: int = 180) -> str:
-    # Collapse whitespace so the CLI preview is compact and easy to scan.
     compact_text = " ".join(text.split())
 
     if len(compact_text) <= max_length:
@@ -61,8 +53,6 @@ if __name__ == "__main__":
     print("Loading retriever...")
     print(f"Using Chroma data from: {CHROMA_DIR.resolve()}")
 
-    # This is a small smoke test: retrieve documents for one sample question
-    # and print enough information to confirm retrieval is working.
     retriever = get_retriever(k=5)
     retrieved_documents = retriever.invoke(sample_query)
 

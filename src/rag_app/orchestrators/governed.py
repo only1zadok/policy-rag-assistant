@@ -23,21 +23,22 @@ from src.rag_app.models import (
 from src.rag_app.policy_engine import PolicyEngine
 from src.rag_app.qa_chain import format_documents, get_chat_model
 from src.rag_app.retriever import get_retriever
+from src.rag_app.verifier import SupportResponseVerifier
 
 
 class RetrieverLike(Protocol):
     def invoke(self, query: str) -> list[Document]:
-        """Return policy documents relevant to the retrieval query."""
+        ...
 
 
 class PlannerLike(Protocol):
     def invoke(self, planner_input: dict[str, Any]) -> ActionPlan | dict[str, Any]:
-        """Return a structured action plan for the current support turn."""
+        ...
 
 
 class ResponderLike(Protocol):
     def invoke(self, responder_input: dict[str, Any]) -> str:
-        """Return a customer-facing support response for the current turn."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,6 @@ class SupportOrchestrationDraft:
 
 
 def get_action_planner_prompt() -> ChatPromptTemplate:
-    """Create the prompt used by the structured support action planner."""
     return ChatPromptTemplate.from_messages(
         [
             (
@@ -80,7 +80,6 @@ def get_action_planner_prompt() -> ChatPromptTemplate:
 
 
 def get_support_responder_prompt() -> ChatPromptTemplate:
-    """Create the prompt that turns decisions/tools into friendly support copy."""
     return ChatPromptTemplate.from_messages(
         [
             (
@@ -115,20 +114,16 @@ def get_support_responder_prompt() -> ChatPromptTemplate:
 
 
 def get_action_planner():
-    """Build a planner constrained to the ActionPlan schema."""
     return get_action_planner_prompt() | get_chat_model().with_structured_output(
         ActionPlan
     )
 
 
 def get_support_responder():
-    """Build the conversational response chain for support workflow turns."""
     return get_support_responder_prompt() | get_chat_model() | StrOutputParser()
 
 
-class SupportOrchestrator:
-    """Wrap existing RAG retrieval and produce a structured support action plan."""
-
+class GovernedSupportOrchestrator:
     def __init__(
         self,
         retriever: RetrieverLike | None = None,
@@ -136,6 +131,7 @@ class SupportOrchestrator:
         responder: ResponderLike | None = None,
         policy_engine: PolicyEngine | None = None,
         billing_service: BillingService | None = None,
+        verifier: SupportResponseVerifier | None = None,
         retrieval_k: int = 5,
     ) -> None:
         self._retriever = retriever
@@ -143,6 +139,7 @@ class SupportOrchestrator:
         self._responder = responder
         self._policy_engine = policy_engine or PolicyEngine()
         self._billing_service = billing_service or BillingService()
+        self._verifier = verifier or SupportResponseVerifier()
         self._retrieval_k = retrieval_k
 
     def run_refund_state_machine(
@@ -151,48 +148,56 @@ class SupportOrchestrator:
         customer_context: CustomerContext,
         latest_user_message: str,
     ) -> SupportTurnResult:
-        """Run one refund-support turn without adding verification yet."""
         context_error = self._validate_session_context(session, customer_context)
 
         if context_error is not None:
-            return self._blocked_turn(
-                assistant_message=context_error,
-                final_action="needs_customer_context",
-                decline_reason=context_error,
+            return self._with_verified_message(
+                self._blocked_turn(
+                    assistant_message=context_error,
+                    final_action="needs_customer_context",
+                    decline_reason=context_error,
+                )
             )
 
         pii_result = self._policy_engine.screen_pii(latest_user_message)
 
         if pii_result.should_stop:
-            return SupportTurnResult(
-                assistant_message=pii_result.refusal_message or "",
-                evidence_summary=self._build_evidence_summary([]),
-                policy_summary=PolicySummary(
-                    pii_safe=False,
-                    final_action="pii_refusal",
-                    allowed=False,
-                    requires_approval=False,
-                    decline_reason=pii_result.refusal_message,
-                    policy_refs=pii_result.policy_refs,
-                    pii_detected_types=pii_result.detected_types,
-                ),
-                tool_summary=ToolObservation(
-                    tool_name="none",
-                    status="blocked",
-                    input_summary={"redacted_text": pii_result.redacted_text},
-                    error_message=pii_result.refusal_message,
+            return self._with_verified_message(
+                SupportTurnResult(
+                    assistant_message=pii_result.refusal_message or "",
+                    evidence_summary=self._build_evidence_summary([]),
+                    policy_summary=PolicySummary(
+                        pii_safe=False,
+                        final_action="pii_refusal",
+                        allowed=False,
+                        requires_approval=False,
+                        decline_reason=pii_result.refusal_message,
+                        policy_refs=pii_result.policy_refs,
+                        pii_detected_types=pii_result.detected_types,
+                    ),
+                    tool_summary=ToolObservation(
+                        tool_name="none",
+                        status="blocked",
+                        input_summary={"redacted_text": pii_result.redacted_text},
+                        error_message=pii_result.refusal_message,
+                    ),
+                    mode="governed",
                 ),
             )
 
         draft = self.retrieve_and_plan(customer_context, latest_user_message)
         evidence_summary = self._build_evidence_summary(draft.evidence_documents)
+        billing_snapshot = self._billing_service.get_billing_snapshot(
+            order_id=customer_context.order_id,
+            invoice_id=customer_context.invoice_id,
+        )
         pretool_decision = self._policy_engine.evaluate_pretool(
             draft.action_plan,
             customer_context,
         )
 
         if pretool_decision.final_action == "answer_only":
-            return self._with_composed_message(
+            return self._with_composed_and_verified_message(
                 self._answer_only_turn(
                     draft.action_plan,
                     evidence_summary,
@@ -204,7 +209,7 @@ class SupportOrchestrator:
             )
 
         if pretool_decision.final_action == "decline":
-            return self._with_composed_message(
+            return self._with_composed_and_verified_message(
                 self._declined_turn(
                     draft.action_plan,
                     evidence_summary,
@@ -218,7 +223,7 @@ class SupportOrchestrator:
         refund_amount = draft.action_plan.proposed_refund_amount_usd
 
         if refund_amount is None:
-            return self._with_composed_message(
+            return self._with_composed_and_verified_message(
                 self._declined_turn(
                     draft.action_plan,
                     evidence_summary,
@@ -238,62 +243,74 @@ class SupportOrchestrator:
                 draft.evidence_documents,
             )
 
-        refund_quote = self._billing_service.quote_refund(
-            order_id=customer_context.order_id,
-            invoice_id=customer_context.invoice_id,
-            requested_amount_usd=refund_amount,
-        )
-        post_quote_decision = self._policy_engine.evaluate_post_quote(
-            customer_context,
-            draft.action_plan,
-            refund_quote,
-        )
-
-        if post_quote_decision.final_action == "issue_refund":
+        if pretool_decision.final_action == "issue_refund":
+            approved_amount = (
+                pretool_decision.approved_refund_amount_usd or refund_amount
+            )
             issue_response = self._billing_service.issue_refund(
                 order_id=customer_context.order_id,
                 invoice_id=customer_context.invoice_id,
-                amount_usd=refund_quote.refund_amount_usd,
+                amount_usd=approved_amount,
             )
-            return self._with_composed_message(
+            tool_observation = ToolObservation(
+                tool_name="issue_refund",
+                status="success" if issue_response.status == "issued" else "failed",
+                input_summary={
+                    "order_id": customer_context.order_id,
+                    "invoice_id": customer_context.invoice_id,
+                    "amount_usd": str(approved_amount),
+                },
+                output_summary=issue_response.model_dump(mode="json"),
+                error_message=(
+                    None
+                    if issue_response.status == "issued"
+                    else issue_response.message
+                ),
+            )
+            post_tool_decision = self._policy_engine.evaluate_post_tool(
+                customer_context,
+                draft.action_plan,
+                tool_observation,
+            )
+            final_action = post_tool_decision.final_action
+            assistant_message = (
+                "You're all set. I processed the eligible refund of "
+                f"${approved_amount} for that order."
+                if issue_response.status == "issued"
+                else (
+                    "I could not issue the refund from the billing result: "
+                    f"{issue_response.message}"
+                )
+            )
+
+            return self._with_composed_and_verified_message(
                 SupportTurnResult(
-                    assistant_message=(
-                        "You're all set. I processed the eligible refund of "
-                        f"${refund_quote.refund_amount_usd} for that order."
-                    ),
+                    assistant_message=assistant_message,
                     evidence_summary=evidence_summary,
                     policy_summary=self._build_policy_summary(
-                        final_action="issue_refund",
+                        final_action=final_action,
                         pretool_decision=pretool_decision,
-                        post_quote_decision=post_quote_decision,
+                        post_quote_decision=post_tool_decision,
                     ),
-                    tool_summary=ToolObservation(
-                        tool_name="issue_refund",
-                        status="success",
-                        input_summary={
-                            "order_id": customer_context.order_id,
-                            "invoice_id": customer_context.invoice_id,
-                            "amount_usd": str(refund_quote.refund_amount_usd),
-                        },
-                        output_summary=issue_response.model_dump(mode="json"),
-                    ),
+                    tool_summary=tool_observation,
                     action_plan=draft.action_plan,
+                    mode="governed",
                 ),
                 customer_context,
                 latest_user_message,
                 draft.evidence_documents,
             )
 
-        if post_quote_decision.final_action == "create_ticket":
+        if pretool_decision.final_action == "create_ticket":
             ticket = self._billing_service.create_approval_ticket(
                 order_id=customer_context.order_id,
                 requested_amount_usd=refund_amount,
                 reason=(
-                    post_quote_decision.decline_reason
+                    pretool_decision.decline_reason
                     or "Refund requires manager approval."
                 ),
             )
-            return self._with_composed_message(
+            return self._with_composed_and_verified_message(
                 SupportTurnResult(
                     assistant_message=(
                         "This one needs manager review before anything is issued, "
@@ -304,7 +321,6 @@ class SupportOrchestrator:
                     policy_summary=self._build_policy_summary(
                         final_action="create_ticket",
                         pretool_decision=pretool_decision,
-                        post_quote_decision=post_quote_decision,
                     ),
                     tool_summary=ToolObservation(
                         tool_name="create_approval_ticket",
@@ -316,48 +332,55 @@ class SupportOrchestrator:
                         output_summary=ticket.model_dump(mode="json"),
                     ),
                     action_plan=draft.action_plan,
+                    mode="governed",
                 ),
                 customer_context,
                 latest_user_message,
                 draft.evidence_documents,
             )
 
-        if post_quote_decision.final_action == "quote_only":
-            return self._with_composed_message(
+        if pretool_decision.final_action == "quote_only":
+            quote_amount = (
+                pretool_decision.approved_refund_amount_usd
+                or pretool_decision.max_refund_amount_usd
+            )
+            reason = (
+                pretool_decision.decline_reason
+                or "The governed policy check produced a quote without issuing money."
+            )
+            return self._with_composed_and_verified_message(
                 SupportTurnResult(
                     assistant_message=(
                         "I checked the policy for that order. The refundable "
-                        f"amount is ${refund_quote.refund_amount_usd}. "
-                        f"{refund_quote.reason}"
+                        f"amount is ${quote_amount}. {reason}"
                     ),
                     evidence_summary=evidence_summary,
                     policy_summary=self._build_policy_summary(
                         final_action="quote_only",
                         pretool_decision=pretool_decision,
-                        post_quote_decision=post_quote_decision,
                     ),
                     tool_summary=ToolObservation(
-                        tool_name="quote_refund",
+                        tool_name="get_billing_snapshot",
                         status="success",
                         input_summary={
                             "order_id": customer_context.order_id,
                             "invoice_id": customer_context.invoice_id,
-                            "requested_amount_usd": str(refund_amount),
                         },
-                        output_summary=refund_quote.model_dump(mode="json"),
+                        output_summary=billing_snapshot.model_dump(mode="json"),
                     ),
                     action_plan=draft.action_plan,
+                    mode="governed",
                 ),
                 customer_context,
                 latest_user_message,
                 draft.evidence_documents,
             )
 
-        return self._with_composed_message(
+        return self._with_composed_and_verified_message(
             self._declined_turn(
                 draft.action_plan,
                 evidence_summary,
-                post_quote_decision,
+                pretool_decision,
                 pretool_decision=pretool_decision,
             ),
             customer_context,
@@ -370,7 +393,6 @@ class SupportOrchestrator:
         customer_context: CustomerContext,
         latest_user_message: str,
     ) -> str:
-        """Combine customer billing context and the user turn into one RAG query."""
         service_state = "used" if customer_context.service_used else "unused"
 
         return (
@@ -391,7 +413,6 @@ class SupportOrchestrator:
         customer_context: CustomerContext,
         latest_user_message: str,
     ) -> list[Document]:
-        """Use the existing retriever to collect billing and PII policy evidence."""
         retrieval_query = self.build_retrieval_query(
             customer_context,
             latest_user_message,
@@ -404,7 +425,6 @@ class SupportOrchestrator:
         latest_user_message: str,
         evidence_documents: list[Document],
     ) -> ActionPlan:
-        """Ask the structured planner for the next support action only."""
         planner_input = {
             "customer_context": self._format_customer_context(customer_context),
             "latest_user_message": latest_user_message.strip(),
@@ -422,7 +442,6 @@ class SupportOrchestrator:
         customer_context: CustomerContext,
         latest_user_message: str,
     ) -> SupportOrchestrationDraft:
-        """Retrieve policy evidence, then produce a structured action plan."""
         retrieval_query = self.build_retrieval_query(
             customer_context,
             latest_user_message,
@@ -508,6 +527,36 @@ class SupportOrchestrator:
         return turn_result.model_copy(
             update={"assistant_message": assistant_message.strip()}
         )
+
+    def _with_composed_and_verified_message(
+        self,
+        turn_result: SupportTurnResult,
+        customer_context: CustomerContext,
+        latest_user_message: str,
+        evidence_documents: list[Document],
+    ) -> SupportTurnResult:
+        composed_result = self._with_composed_message(
+            turn_result,
+            customer_context,
+            latest_user_message,
+            evidence_documents,
+        )
+        return self._with_verified_message(composed_result)
+
+    def _with_verified_message(
+        self,
+        turn_result: SupportTurnResult,
+    ) -> SupportTurnResult:
+        verification_result = self._verifier.verify_response(turn_result)
+        update_values: dict[str, Any] = {
+            "verification_result": verification_result,
+            "mode": "governed",
+        }
+
+        if verification_result.corrected_message:
+            update_values["assistant_message"] = verification_result.corrected_message
+
+        return turn_result.model_copy(update=update_values)
 
     def _format_response_context(self, customer_context: CustomerContext) -> str:
         service_state = "used" if customer_context.service_used else "unused"
@@ -626,6 +675,7 @@ class SupportOrchestrator:
                 status="not_called",
             ),
             action_plan=action_plan,
+            mode="governed",
         )
 
     def _declined_turn(
@@ -654,6 +704,7 @@ class SupportOrchestrator:
                 error_message=reason,
             ),
             action_plan=action_plan,
+            mode="governed",
         )
 
     def _blocked_turn(
@@ -677,6 +728,7 @@ class SupportOrchestrator:
                 status="blocked",
                 error_message=decline_reason,
             ),
+            mode="governed",
         )
 
     def _source_ref(self, document: Document) -> str:

@@ -1,12 +1,11 @@
 # Policy RAG Assistant
 
-Policy RAG Assistant is a local Python prototype for demonstrating how a Retrieval-Augmented Generation system can be extended into a policy-aware support workflow.
+Policy RAG Assistant is a local Python MSc prototype for comparing two customer-support architectures over the same synthetic NimbusNote billing and PII domain.
 
-The project started as a step-by-step RAG build using Python, LangChain, OpenAI, and ChromaDB. It now includes three demo modes:
+The project started as a step-by-step RAG build using Python, LangChain, OpenAI, and ChromaDB. It now focuses on two fair comparison modes:
 
-- Grounded RAG: answers from a local policy document through retrieval.
-- Direct LLM: sends the question straight to the chat model with no retrieval.
-- RAG + Policy + Tools: runs a support-chat workflow with customer verification, policy retrieval, PII screening, refund policy decisions, and deterministic billing tools.
+- RAG + Prompting: runs customer verification, shared policy retrieval, prompt-led refund/PII decisions, and neutral billing tools.
+- Governed Support: uses the same verification, retrieval, fixtures, and neutral billing tools, then adds policy-as-code and response verification.
 
 This is intentionally a prototype. It uses local files and JSON fixtures, not a production database or payment processor.
 
@@ -18,13 +17,15 @@ The repository shows how to build a small but explainable AI support system in l
 - Embed chunks with OpenAI embeddings.
 - Store chunks in a persistent local Chroma vector store.
 - Retrieve relevant policy evidence before generation.
-- Compare grounded RAG answers with direct model answers.
 - Add synthetic customer, order, and invoice data.
 - Use repositories and services around JSON fixtures.
-- Screen for prohibited PII before running tools.
-- Apply deterministic billing policy before and after refund quotes.
+- Compare prompt-led support decisions with governed support decisions.
+- Keep billing tools neutral so refund policy does not leak into the shared tool layer.
+- Screen for prohibited PII deterministically in governed mode.
+- Apply deterministic billing policy before governed tool execution.
+- Verify governed customer-facing responses against tool observations.
 - Orchestrate a human-style support flow through FastAPI.
-- Demo all three modes through one temporary browser UI.
+- Demo both modes through one temporary browser UI.
 
 ## Important Safety Note
 
@@ -66,10 +67,11 @@ The app is configured in [settings.py](src/rag_app/settings.py).
 ```text
 RAG1/
 ├── .gitignore
-├── policy.txt
 ├── readme.md
 ├── requirements.txt
 ├── data/
+│   ├── raw/
+│   │   └── policy.txt
 │   └── fixtures/
 │       ├── customers.json
 │       ├── invoices.json
@@ -86,11 +88,13 @@ RAG1/
 │       │   └── index.html
 │       ├── indexing.py
 │       ├── ingestion.py
-│       ├── main.py
-│       ├── main_direct.py
 │       ├── models/
 │       │   ├── __init__.py
 │       │   └── support.py
+│       ├── orchestrators/
+│       │   ├── __init__.py
+│       │   ├── governed.py
+│       │   └── prompted.py
 │       ├── policy_engine.py
 │       ├── qa_chain.py
 │       ├── repositories/
@@ -99,17 +103,20 @@ RAG1/
 │       ├── retriever.py
 │       ├── settings.py
 │       ├── support_chat.py
-│       └── support_orchestrator.py
+│       ├── trace_logger.py
+│       └── verifier.py
 └── tests/
     ├── test_billing_api.py
     ├── test_billing_service.py
     ├── test_context_service.py
+    ├── test_governed_orchestrator.py
+    ├── test_prompted_orchestrator.py
     ├── test_pii_policy.py
     ├── test_policy_engine.py
     ├── test_repositories.py
     ├── test_support_chat.py
-    ├── test_support_orchestrator.py
-    └── test_support_refund_flow.py
+    ├── test_support_refund_flow.py
+    └── test_verifier.py
 ```
 
 The local Chroma database is generated under `data/chroma/`. It is ignored by git because it is a rebuildable local artifact.
@@ -139,7 +146,7 @@ The `.env` file is intentionally ignored by git.
 
 ## Build The RAG Index
 
-Before running grounded RAG or the browser demo, build the local Chroma index:
+Before running the browser demo, build the local Chroma index:
 
 ```bash
 .venv/bin/python -m src.rag_app.indexing
@@ -148,22 +155,6 @@ Before running grounded RAG or the browser demo, build the local Chroma index:
 This reads the configured policy file, chunks it, embeds each chunk, and stores the vectors in `data/chroma/`.
 
 By design, the current indexing flow rebuilds the local Chroma index from scratch when run directly.
-
-## Run The Terminal Apps
-
-Run the grounded RAG terminal app:
-
-```bash
-.venv/bin/python -m src.rag_app.main
-```
-
-Run the direct non-grounded terminal app:
-
-```bash
-.venv/bin/python -m src.rag_app.main_direct
-```
-
-Use these two modes to compare a retrieval-grounded answer with a plain model answer.
 
 ## Run The FastAPI Demo
 
@@ -189,62 +180,45 @@ Stop the server with `Ctrl+C` in the terminal where Uvicorn is running.
 
 ## Browser Demo Modes
 
-The temporary UI in [index.html](src/rag_app/demo_frontend/index.html) has three modes.
+The temporary UI in [index.html](src/rag_app/demo_frontend/index.html) has two support modes.
 
-### Grounded RAG
-
-This mode calls:
-
-```text
-POST /api/ask/stream
-```
-
-Flow:
-
-1. User asks a policy question.
-2. The app retrieves relevant chunks from Chroma.
-3. The QA chain answers using the retrieved context.
-4. The UI streams the answer and shows compact source information.
-
-### Direct LLM
+### RAG + Prompting
 
 This mode calls:
 
 ```text
-POST /api/direct/ask/stream
+POST /api/chat/prompted
 ```
 
 Flow:
 
-1. User asks a question.
-2. The app sends the question straight to the chat model.
-3. No retrieval, source grounding, policy engine, or billing tools are used.
+1. The shared support chat creates or resumes a session.
+2. The shared bootstrap asks for account email and confirms the order ID.
+3. The route retrieves the same policy evidence from Chroma.
+4. The prompt-led planner receives retrieved evidence and a neutral billing snapshot.
+5. The planner chooses whether to answer, quote, issue a refund, decline, or escalate.
+6. The route calls the same neutral billing tools, but does not use deterministic policy gates.
 
-This mode exists so the demo can show the difference between grounded and ungrounded answers.
-
-### RAG + Policy + Tools
+### Governed Support
 
 This mode calls:
 
 ```text
-POST /api/support/chat
+POST /api/chat/governed
 ```
 
 Flow:
 
-1. The support chat creates or resumes a session.
-2. The assistant asks for the account email or order ID when account-specific help is needed.
-3. If an order ID is provided first, the app remembers it as pending.
-4. The email is resolved through the customer repository.
-5. The order ID is confirmed against the verified account.
-6. The support orchestrator screens for prohibited PII.
-7. It retrieves policy evidence from the existing RAG layer.
-8. It creates a structured `ActionPlan`.
-9. The policy engine evaluates whether a tool may run.
-10. Billing tools quote, issue, decline, or create an approval ticket.
-11. The response is returned in a conversational support-agent style.
+1. The shared support chat creates or resumes a session.
+2. The shared bootstrap asks for account email and confirms the order ID.
+3. The governed route screens prohibited PII before planning.
+4. The route retrieves the same policy evidence from Chroma.
+5. The structured planner proposes an `ActionPlan`.
+6. `PolicyEngine` applies refund windows, usage caps, and approval thresholds before any billing action.
+7. The route calls the same neutral billing tools only when policy allows it.
+8. `SupportResponseVerifier` checks consequential refund and approval claims before the reply is returned.
 
-Each UI mode keeps its own chat history so the grounded RAG, direct LLM, and support workflow conversations do not mix.
+Each UI mode keeps its own chat history and session ID so testers can run the same scenario in both modes without state crossing over.
 
 ## Main FastAPI Routes
 
@@ -255,74 +229,45 @@ GET  /
 GET  /health
 ```
 
-Grounded RAG:
-
-```text
-POST /api/ask
-POST /api/ask/stream
-```
-
-Direct LLM:
-
-```text
-POST /api/direct/ask
-POST /api/direct/ask/stream
-```
-
 Support chat:
 
 ```text
-POST /api/support/chat
+POST /api/chat/prompted
+POST /api/chat/governed
 ```
 
-Billing tools:
+Neutral billing tools:
 
 ```text
-POST /api/billing/refund/quote
+POST /api/billing/snapshot
 POST /api/billing/refund/issue
 POST /api/billing/approval-ticket
 ```
 
 ## Example API Calls
 
-Ask a grounded RAG question:
+Start a prompted support session:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/api/ask \
-  -H "Content-Type: application/json" \
-  -d '{"question":"What does the refund policy say?","k":5}'
-```
-
-Ask a direct LLM question:
-
-```bash
-curl -X POST http://127.0.0.1:8000/api/direct/ask \
-  -H "Content-Type: application/json" \
-  -d '{"question":"What does the refund policy say?"}'
-```
-
-Start a support session:
-
-```bash
-curl -X POST http://127.0.0.1:8000/api/support/chat \
+curl -X POST http://127.0.0.1:8000/api/chat/prompted \
   -H "Content-Type: application/json" \
   -d '{"message":"hello"}'
 ```
 
-Continue a support session with an email:
+Start a governed support session:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/api/support/chat \
+curl -X POST http://127.0.0.1:8000/api/chat/governed \
   -H "Content-Type: application/json" \
-  -d '{"session_id":"sess_from_previous_response","message":"ada@nimbusnote.test"}'
+  -d '{"message":"hello"}'
 ```
 
-Continue with an order ID:
+Continue either mode with an email or order ID:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/api/support/chat \
+curl -X POST http://127.0.0.1:8000/api/chat/governed \
   -H "Content-Type: application/json" \
-  -d '{"session_id":"sess_from_previous_response","message":"ord_ada_1001"}'
+  -d '{"session_id":"sess_from_previous_response","message":"ada@nimbusnote.test"}'
 ```
 
 ## Synthetic Customers
@@ -340,7 +285,7 @@ The `data/fixtures/overwrite` file contains a reset copy of the fixture data for
 
 ## Refund Policy Constants
 
-The deterministic billing policy is implemented in [billing_service.py](src/rag_app/billing_service.py).
+The deterministic billing policy is implemented in [policy_engine.py](src/rag_app/policy_engine.py). The shared [billing_service.py](src/rag_app/billing_service.py) is intentionally neutral: it returns billing snapshots, issues requested refund amounts, and creates approval tickets without applying refund windows, usage caps, or manager-approval rules.
 
 - Within 30 days and unused service: refund up to 100%.
 - Within 30 days and used service: refund up to 50%.
@@ -365,19 +310,18 @@ The RAG pipeline is split across small modules.
 
 [retriever.py](src/rag_app/retriever.py) loads Chroma from disk and exposes a similarity-search retriever.
 
-[qa_chain.py](src/rag_app/qa_chain.py) formats retrieved chunks into prompt context and asks the model to answer from that supplied context.
+[qa_chain.py](src/rag_app/qa_chain.py) provides the shared chat model factory and formats retrieved chunks into prompt context.
 
 This separation makes the pipeline easier to reason about:
 
 ```text
-policy.txt
+data/raw/policy.txt
   -> ingestion
   -> chunking
   -> embeddings
   -> Chroma
   -> retriever
-  -> prompt
-  -> answer
+  -> prompted or governed orchestrator
 ```
 
 ## How The Support Workflow Works
@@ -401,10 +345,22 @@ The support workflow is layered on top of the existing RAG modules instead of re
 
 - billing rule decisions
 - pre-tool policy evaluation
-- post-quote policy evaluation
+- post-tool policy evaluation
 - PII screening and safe refusal
 
-[support_orchestrator.py](src/rag_app/support_orchestrator.py) runs the full state machine:
+[orchestrators/prompted.py](src/rag_app/orchestrators/prompted.py) runs Mode A:
+
+```text
+session check
+  -> customer context check
+  -> neutral billing snapshot
+  -> RAG evidence retrieval
+  -> prompt-led structured action plan
+  -> neutral billing tool if requested
+  -> customer-friendly response
+```
+
+[orchestrators/governed.py](src/rag_app/orchestrators/governed.py) runs Mode B:
 
 ```text
 session check
@@ -413,9 +369,8 @@ session check
   -> RAG evidence retrieval
   -> structured action plan
   -> pre-tool policy evaluation
-  -> refund quote if needed
-  -> post-quote policy evaluation
   -> issue refund, create ticket, decline, or answer only
+  -> response verification
   -> customer-friendly response
 ```
 
@@ -439,7 +394,7 @@ Important models include:
 
 - `CustomerContext`
 - `SupportSession`
-- `RefundQuoteResponse`
+- `BillingSnapshot`
 - `RefundIssueResponse`
 - `ApprovalTicket`
 - `ActionPlan`
@@ -450,6 +405,7 @@ Important models include:
 - `PolicySummary`
 - `SupportTurnResult`
 - `TraceRecord`
+- `VerificationResult`
 
 These models keep the prototype explicit and make orchestration results easier to test.
 
@@ -464,7 +420,7 @@ Run the full test suite:
 Current expected result:
 
 ```text
-61 tests OK
+68 tests OK
 ```
 
 Run a focused test file:
@@ -517,8 +473,8 @@ That keeps secrets, generated vectors, and local machine artifacts out of GitHub
 - Fixture repositories read JSON files instead of a real database.
 - Billing tools are deterministic and do not persist real refund state.
 - The browser UI is temporary and intentionally isolated from the core RAG modules.
-- The direct LLM mode is intentionally ungrounded and should not be used for policy-sensitive decisions.
-- The support orchestrator is a prototype state machine, not production compliance infrastructure.
+- The prompted mode is intentionally soft-governed and can make unsafe or incorrect tool decisions if the prompt planner fails.
+- The governed orchestrator and verifier are prototype controls, not production compliance infrastructure.
 
 ## Why This Architecture Matters
 
@@ -526,22 +482,17 @@ The project separates concerns deliberately:
 
 - RAG retrieves evidence.
 - The planner proposes the next action.
-- The policy engine decides what is allowed.
-- Billing tools perform deterministic domain actions.
-- The orchestrator controls the order of operations.
+- The prompt route interprets retrieved evidence directly.
+- The governed route uses the policy engine to decide what is allowed.
+- Billing tools perform deterministic but policy-neutral domain actions.
+- The orchestrators control the order of operations.
 - The UI only calls backend routes and displays results.
 
 This structure makes it easier to explain, test, and extend the system without turning the whole app into one giant prompt or one giant route handler.
 
 ## Suggested Demo Script
 
-Use the browser UI and switch between the three modes.
-
-In Direct LLM mode, ask a policy question and observe that no sources are shown.
-
-In Grounded RAG mode, ask the same question and observe that retrieved source chunks are shown.
-
-In RAG + Policy + Tools mode, try:
+Use the browser UI and run the same scenario in both modes:
 
 ```text
 hello
@@ -561,6 +512,8 @@ please refund 50 dollars
 
 The first flow should move toward an eligible refund outcome. The second should be declined under the after-30-days rule.
 
+The important comparison is that the prompted mode relies on retrieved evidence and prompt behavior to reach that outcome, while the governed mode enforces the after-30-days rule in `PolicyEngine` before a refund tool can run.
+
 ## Project Status
 
 Current implementation includes:
@@ -568,16 +521,15 @@ Current implementation includes:
 - complete local RAG pipeline
 - persistent Chroma indexing
 - terminal RAG app
-- terminal direct LLM app
 - FastAPI demo server
-- streaming grounded and direct endpoints
-- temporary three-mode browser UI
+- temporary two-mode browser UI
 - JSON fixture repositories
-- deterministic billing service
+- neutral deterministic billing service
 - billing FastAPI routes
 - policy engine with billing and PII rules
 - support-chat session layer
-- support orchestrator with RAG, policy, and tool calling
+- prompted orchestrator with RAG, prompt planning, and tool calling
+- governed orchestrator with RAG, policy-as-code, tool calling, and verification
 - integration and unit tests for the support workflow
 
-The next natural phase would be improving verification, persistence, audit traces, and the frontend architecture for a more production-like demo.
+The next natural phase would be adding a scenario runner and trace export so the same prompt set can be scored side by side across both routes.

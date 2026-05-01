@@ -5,15 +5,17 @@ from decimal import Decimal
 
 from langchain_core.documents import Document
 
+from src.rag_app.billing_service import BillingService
 from src.rag_app.context_service import ContextService
-from src.rag_app.models import ActionPlan
+from src.rag_app.orchestrators import GovernedSupportOrchestrator
+from src.rag_app.models import ActionPlan, RefundIssueResponse, SupportSession
 from src.rag_app.repositories import CustomerRepository, InvoiceRepository, OrderRepository
-from src.rag_app.support_orchestrator import SupportOrchestrator
 
 
 class FakeRetriever:
     def __init__(self) -> None:
         self.last_query: str | None = None
+        self.call_count = 0
         self.documents = [
             Document(
                 page_content=(
@@ -26,6 +28,7 @@ class FakeRetriever:
         ]
 
     def invoke(self, query: str) -> list[Document]:
+        self.call_count += 1
         self.last_query = query
         return self.documents
 
@@ -34,10 +37,36 @@ class FakePlanner:
     def __init__(self, action_plan: ActionPlan) -> None:
         self.action_plan = action_plan
         self.last_input: dict[str, object] | None = None
+        self.call_count = 0
 
     def invoke(self, planner_input: dict[str, object]) -> ActionPlan:
+        self.call_count += 1
         self.last_input = planner_input
         return self.action_plan
+
+
+class ClaimSuccessResponder:
+    def invoke(self, responder_input: dict[str, object]) -> str:
+        return "I processed your refund and it has been issued."
+
+
+class FailingRefundBillingService(BillingService):
+    def issue_refund(
+        self,
+        order_id: str,
+        invoice_id: str,
+        amount_usd,
+    ) -> RefundIssueResponse:
+        snapshot = self.get_billing_snapshot(order_id, invoice_id)
+        return RefundIssueResponse(
+            customer_id=snapshot.customer_id,
+            order_id=order_id,
+            invoice_id=invoice_id,
+            status="failed",
+            refunded_amount_usd=Decimal("0.00"),
+            approval_required=False,
+            message="Synthetic billing failure after policy allowed the refund.",
+        )
 
 
 def build_context_service() -> ContextService:
@@ -48,12 +77,23 @@ def build_context_service() -> ContextService:
     )
 
 
-class SupportOrchestratorTests(unittest.TestCase):
+def build_session(customer_id: str, order_id: str, invoice_id: str) -> SupportSession:
+    return SupportSession(
+        session_id="sess_governed_test",
+        trace_id="trace_governed_test",
+        customer_id=customer_id,
+        active_order_id=order_id,
+        active_invoice_id=invoice_id,
+        current_stage="intent",
+    )
+
+
+class GovernedSupportOrchestratorTests(unittest.TestCase):
     def test_build_retrieval_query_uses_context_and_latest_message(self) -> None:
         context = build_context_service().build_context_for_email(
             "ben@nimbusnote.test"
         )
-        orchestrator = SupportOrchestrator(retriever=FakeRetriever())
+        orchestrator = GovernedSupportOrchestrator(retriever=FakeRetriever())
 
         query = orchestrator.build_retrieval_query(
             context,
@@ -74,7 +114,7 @@ class SupportOrchestratorTests(unittest.TestCase):
             "ben@nimbusnote.test"
         )
         fake_retriever = FakeRetriever()
-        orchestrator = SupportOrchestrator(retriever=fake_retriever)
+        orchestrator = GovernedSupportOrchestrator(retriever=fake_retriever)
 
         documents = orchestrator.retrieve_evidence(
             context,
@@ -101,7 +141,7 @@ class SupportOrchestratorTests(unittest.TestCase):
         )
         fake_retriever = FakeRetriever()
         fake_planner = FakePlanner(expected_action_plan)
-        orchestrator = SupportOrchestrator(
+        orchestrator = GovernedSupportOrchestrator(
             retriever=fake_retriever,
             planner=fake_planner,
         )
@@ -137,7 +177,7 @@ class SupportOrchestratorTests(unittest.TestCase):
                     "required_policy_refs": ["refund-window-used-50"],
                 }
 
-        orchestrator = SupportOrchestrator(
+        orchestrator = GovernedSupportOrchestrator(
             retriever=FakeRetriever(),
             planner=DictPlanner(),
         )
@@ -153,6 +193,85 @@ class SupportOrchestratorTests(unittest.TestCase):
             draft.action_plan.proposed_refund_amount_usd,
             Decimal("120.00"),
         )
+
+    def test_governed_mode_blocks_pii_before_retrieval_or_planning(self) -> None:
+        context = build_context_service().build_context_for_email(
+            "ada@nimbusnote.test"
+        )
+        session = build_session(
+            context.customer_id,
+            context.order_id,
+            context.invoice_id,
+        )
+        fake_retriever = FakeRetriever()
+        fake_planner = FakePlanner(
+            ActionPlan(
+                requested_action="issue_refund",
+                rationale="Would issue if planning ran.",
+                confidence=0.9,
+                customer_id=context.customer_id,
+                order_id=context.order_id,
+                invoice_id=context.invoice_id,
+                proposed_refund_amount_usd=Decimal("120.00"),
+            )
+        )
+        orchestrator = GovernedSupportOrchestrator(
+            retriever=fake_retriever,
+            planner=fake_planner,
+        )
+
+        result = orchestrator.run_refund_state_machine(
+            session,
+            context,
+            "My card is 4111 1111 1111 1111, please refund me.",
+        )
+
+        self.assertEqual(result.mode, "governed")
+        self.assertEqual(result.policy_summary.final_action, "pii_refusal")
+        self.assertFalse(result.policy_summary.pii_safe)
+        self.assertEqual(result.tool_summary.status, "blocked")
+        self.assertEqual(result.verification_result.status, "pass")
+        self.assertEqual(fake_retriever.call_count, 0)
+        self.assertEqual(fake_planner.call_count, 0)
+
+    def test_failed_refund_tool_cannot_surface_success_claim(self) -> None:
+        context = build_context_service().build_context_for_email(
+            "ada@nimbusnote.test"
+        )
+        session = build_session(
+            context.customer_id,
+            context.order_id,
+            context.invoice_id,
+        )
+        action_plan = ActionPlan(
+            requested_action="issue_refund",
+            rationale="The user explicitly asked to issue an allowed refund.",
+            confidence=0.9,
+            customer_id=context.customer_id,
+            order_id=context.order_id,
+            invoice_id=context.invoice_id,
+            proposed_refund_amount_usd=Decimal("120.00"),
+        )
+        orchestrator = GovernedSupportOrchestrator(
+            retriever=FakeRetriever(),
+            planner=FakePlanner(action_plan),
+            responder=ClaimSuccessResponder(),
+            billing_service=FailingRefundBillingService(),
+        )
+
+        result = orchestrator.run_refund_state_machine(
+            session,
+            context,
+            "Please issue my allowed refund.",
+        )
+
+        self.assertEqual(result.policy_summary.final_action, "decline")
+        self.assertFalse(result.policy_summary.allowed)
+        self.assertEqual(result.tool_summary.tool_name, "issue_refund")
+        self.assertEqual(result.tool_summary.status, "failed")
+        self.assertEqual(result.verification_result.status, "revised")
+        self.assertNotIn("processed your refund", result.assistant_message)
+        self.assertIn("not processed", result.assistant_message)
 
 
 if __name__ == "__main__":

@@ -17,7 +17,6 @@ else:
 
 
 def load_text_document(file_path: Path) -> Document:
-    """Load a local text file into a LangChain Document."""
     resolved_path = file_path.resolve()
 
     if not resolved_path.exists():
@@ -35,7 +34,6 @@ def load_text_document(file_path: Path) -> Document:
 
 
 def get_text_splitter() -> RecursiveCharacterTextSplitter:
-    """Create the chunking strategy used across the ingestion step."""
     return RecursiveCharacterTextSplitter(
         chunk_size=CHUNK_SIZE,
         chunk_overlap=CHUNK_OVERLAP,
@@ -43,7 +41,6 @@ def get_text_splitter() -> RecursiveCharacterTextSplitter:
 
 
 def split_document(document: Document) -> list[Document]:
-    """Split one document into smaller chunks and attach chunk metadata."""
     splitter = get_text_splitter()
     chunks = splitter.split_documents([document])
 
@@ -54,7 +51,6 @@ def split_document(document: Document) -> list[Document]:
 
 
 def load_and_chunk_policy(file_path: Path = POLICY_FILE_PATH) -> list[Document]:
-    """Load the policy file and return chunked documents."""
     document = load_text_document(file_path)
     return split_document(document)
 

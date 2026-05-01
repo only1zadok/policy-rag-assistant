@@ -1,5 +1,3 @@
-"""Repository layer for reading deterministic prototype fixtures."""
-
 from .support import (
     CustomerNotFoundError,
     CustomerRepository,

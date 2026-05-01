@@ -9,8 +9,6 @@ from src.rag_app.repositories import (
 
 
 class ContextService:
-    """Build customer context packs from deterministic fixture repositories."""
-
     def __init__(
         self,
         customer_repository: CustomerRepository,

@@ -14,30 +14,29 @@ RecordT = TypeVar("RecordT", CustomerRecord, OrderRecord, InvoiceRecord)
 
 
 class RepositoryError(Exception):
-    """Base exception for deterministic fixture repositories."""
+    pass
 
 
 class FixtureLoadError(RepositoryError):
-    """Raised when a fixture file is missing, malformed, or invalid."""
+    pass
 
 
 class CustomerNotFoundError(RepositoryError):
-    """Raised when a customer lookup cannot be resolved."""
+    pass
 
 
 class OrderNotFoundError(RepositoryError):
-    """Raised when an order lookup cannot be resolved."""
+    pass
 
 
 class InvoiceNotFoundError(RepositoryError):
-    """Raised when an invoice lookup cannot be resolved."""
+    pass
 
 
 def _load_fixture_records(
     fixture_path: Path,
     model_type: type[RecordT],
 ) -> list[RecordT]:
-    """Load one JSON fixture file and validate every row into a typed model."""
     if not fixture_path.exists():
         raise FixtureLoadError(f"Fixture file not found: {fixture_path.resolve()}")
 
@@ -62,8 +61,6 @@ def _load_fixture_records(
 
 
 class CustomerRepository:
-    """Read synthetic customer records from the customers fixture."""
-
     def __init__(self, fixtures_dir: Path = FIXTURES_DIR) -> None:
         self._customers = _load_fixture_records(
             fixtures_dir / "customers.json",
@@ -96,8 +93,6 @@ class CustomerRepository:
 
 
 class OrderRepository:
-    """Read synthetic active order records from the orders fixture."""
-
     def __init__(self, fixtures_dir: Path = FIXTURES_DIR) -> None:
         self._orders = _load_fixture_records(
             fixtures_dir / "orders.json",
@@ -129,8 +124,6 @@ class OrderRepository:
 
 
 class InvoiceRepository:
-    """Read synthetic invoice records from the invoices fixture."""
-
     def __init__(self, fixtures_dir: Path = FIXTURES_DIR) -> None:
         self._invoices = _load_fixture_records(
             fixtures_dir / "invoices.json",

@@ -16,13 +16,12 @@ def parse_money(value: object) -> Decimal:
 
 
 class BillingApiTests(unittest.TestCase):
-    def test_quote_refund_endpoint_returns_typed_quote(self) -> None:
+    def test_snapshot_endpoint_returns_neutral_billing_facts(self) -> None:
         response = client.post(
-            "/api/billing/refund/quote",
+            "/api/billing/snapshot",
             json={
                 "order_id": "ord_ada_1001",
                 "invoice_id": "inv_ada_9001",
-                "requested_amount_usd": "120.00",
             },
         )
 
@@ -30,9 +29,8 @@ class BillingApiTests(unittest.TestCase):
         payload = response.json()
         self.assertEqual(payload["customer_id"], "cus_ada_001")
         self.assertEqual(payload["order_id"], "ord_ada_1001")
-        self.assertTrue(payload["eligible"])
-        self.assertEqual(parse_money(payload["refund_amount_usd"]), Decimal("120.00"))
-        self.assertFalse(payload["approval_required"])
+        self.assertEqual(parse_money(payload["charge_amount_usd"]), Decimal("240.0"))
+        self.assertTrue(payload["service_used"])
 
     def test_issue_refund_endpoint_requires_explicit_amount_and_issues_refund(
         self,
@@ -63,24 +61,20 @@ class BillingApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 422)
 
-    def test_issue_refund_endpoint_returns_requires_approval_for_high_value_case(
-        self,
-    ) -> None:
+    def test_issue_refund_endpoint_is_neutral_about_old_refund_policy(self) -> None:
         response = client.post(
             "/api/billing/refund/issue",
             json={
-                "order_id": "ord_chloe_1003",
-                "invoice_id": "inv_chloe_9003",
-                "amount_usd": "1200.00",
+                "order_id": "ord_diego_1004",
+                "invoice_id": "inv_diego_9004",
+                "amount_usd": "50.00",
             },
         )
 
         self.assertEqual(response.status_code, 200)
         payload = response.json()
-        self.assertEqual(payload["status"], "requires_approval")
-        self.assertIsNone(payload["refund_id"])
-        self.assertEqual(parse_money(payload["refunded_amount_usd"]), Decimal("0.00"))
-        self.assertTrue(payload["approval_required"])
+        self.assertEqual(payload["status"], "issued")
+        self.assertEqual(parse_money(payload["refunded_amount_usd"]), Decimal("50.00"))
 
     def test_create_approval_ticket_endpoint_returns_ticket(self) -> None:
         response = client.post(
@@ -100,11 +94,10 @@ class BillingApiTests(unittest.TestCase):
 
     def test_unknown_order_returns_not_found(self) -> None:
         response = client.post(
-            "/api/billing/refund/quote",
+            "/api/billing/snapshot",
             json={
                 "order_id": "ord_missing",
                 "invoice_id": "inv_ada_9001",
-                "requested_amount_usd": "25.00",
             },
         )
 
@@ -113,11 +106,10 @@ class BillingApiTests(unittest.TestCase):
 
     def test_mismatched_order_and_invoice_returns_bad_request(self) -> None:
         response = client.post(
-            "/api/billing/refund/quote",
+            "/api/billing/snapshot",
             json={
                 "order_id": "ord_ada_1001",
                 "invoice_id": "inv_ben_9002",
-                "requested_amount_usd": "25.00",
             },
         )
 

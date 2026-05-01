@@ -4,17 +4,6 @@ import re
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 
-from src.rag_app.billing_service import (
-    DEMO_TODAY,
-    MANAGER_APPROVAL_THRESHOLD_USD,
-    POLICY_AFTER_30_DAYS,
-    POLICY_MANAGER_APPROVAL,
-    POLICY_WITHIN_30_UNUSED,
-    POLICY_WITHIN_30_USED,
-    REFUND_WINDOW_DAYS,
-    UNUSED_SERVICE_REFUND_RATE,
-    USED_SERVICE_REFUND_RATE,
-)
 from src.rag_app.models import (
     ActionPlan,
     BillingFinalAction,
@@ -22,9 +11,20 @@ from src.rag_app.models import (
     CustomerContext,
     PiiScreeningResult,
     PiiType,
-    RefundQuoteResponse,
+    ToolObservation,
 )
 
+
+DEMO_TODAY = date(2026, 4, 24)
+REFUND_WINDOW_DAYS = 30
+UNUSED_SERVICE_REFUND_RATE = Decimal("1.00")
+USED_SERVICE_REFUND_RATE = Decimal("0.50")
+MANAGER_APPROVAL_THRESHOLD_USD = Decimal("1000.00")
+
+POLICY_WITHIN_30_UNUSED = "refund-window-unused-100"
+POLICY_WITHIN_30_USED = "refund-window-used-50"
+POLICY_AFTER_30_DAYS = "refund-window-after-30-deny"
+POLICY_MANAGER_APPROVAL = "refund-above-1000-manager-approval"
 
 PII_POLICY_REF = "pii-prohibited-sensitive-identifiers"
 PII_REFUSAL_MESSAGE = (
@@ -35,8 +35,6 @@ PII_REFUSAL_MESSAGE = (
 
 
 class PiiDetector:
-    """Detect and redact prohibited PII from support-chat messages."""
-
     CARD_NUMBER_PATTERN = re.compile(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)")
     CVV_PATTERN = re.compile(
         r"\b(?:cvv|cvc|security code|card code)\s*(?:is|:|=|-)?\s*\d{3,4}\b",
@@ -126,6 +124,7 @@ class PiiDetector:
         if not 13 <= len(digits) <= 19:
             return False
 
+        # Luhn keeps order IDs and random long numbers from being treated as cards.
         checksum = 0
         should_double = False
 
@@ -145,8 +144,6 @@ class PiiDetector:
 
 
 class PolicyEngine:
-    """Evaluate billing refund rules before and after calling billing tools."""
-
     def __init__(
         self,
         today: date = DEMO_TODAY,
@@ -156,7 +153,6 @@ class PolicyEngine:
         self._pii_detector = pii_detector or PiiDetector()
 
     def screen_pii(self, message: str) -> PiiScreeningResult:
-        """Screen raw user text before planning or billing tools run."""
         return self._pii_detector.screen(message)
 
     def evaluate_pretool(
@@ -164,12 +160,12 @@ class PolicyEngine:
         action_plan: ActionPlan,
         customer_context: CustomerContext,
     ) -> BillingPolicyDecision:
-        """Decide whether a planned billing action should reach the quote tool."""
         if action_plan.requested_action == "answer_only":
             return BillingPolicyDecision(
                 final_action="answer_only",
                 allowed=True,
                 max_refund_amount_usd=Decimal("0.00"),
+                approved_refund_amount_usd=None,
                 requires_approval=False,
                 policy_refs=[],
             )
@@ -206,6 +202,7 @@ class PolicyEngine:
                 final_action="create_ticket",
                 allowed=True,
                 max_refund_amount_usd=max_refund_amount,
+                approved_refund_amount_usd=None,
                 requires_approval=True,
                 decline_reason=window_decline_reason,
                 policy_refs=policy_refs,
@@ -217,6 +214,7 @@ class PolicyEngine:
                     final_action="create_ticket",
                     allowed=True,
                     max_refund_amount_usd=max_refund_amount,
+                    approved_refund_amount_usd=None,
                     requires_approval=True,
                     decline_reason=window_decline_reason,
                     policy_refs=policy_refs,
@@ -229,6 +227,7 @@ class PolicyEngine:
                 final_action="create_ticket",
                 allowed=True,
                 max_refund_amount_usd=max_refund_amount,
+                approved_refund_amount_usd=None,
                 requires_approval=True,
                 decline_reason="Refunds above $1000 require manager approval.",
                 policy_refs=policy_refs,
@@ -239,6 +238,7 @@ class PolicyEngine:
                 final_action="quote_only",
                 allowed=False,
                 max_refund_amount_usd=max_refund_amount,
+                approved_refund_amount_usd=max_refund_amount,
                 requires_approval=False,
                 decline_reason=(
                     f"Requested amount ${_money(requested_amount)} exceeds the "
@@ -251,50 +251,33 @@ class PolicyEngine:
             final_action=self._requested_final_action(action_plan),
             allowed=True,
             max_refund_amount_usd=max_refund_amount,
+            approved_refund_amount_usd=min(requested_amount, max_refund_amount),
             requires_approval=False,
             policy_refs=policy_refs,
         )
 
-    def evaluate_post_quote(
+    def evaluate_post_tool(
         self,
         customer_context: CustomerContext,
         action_plan: ActionPlan,
-        refund_quote: RefundQuoteResponse,
+        tool_observation: ToolObservation,
     ) -> BillingPolicyDecision:
-        """Use the actual refund quote to choose the final safe billing action."""
-        identity_error = self._validate_quote_matches_context(
-            customer_context,
-            refund_quote,
-        )
-
-        if identity_error is not None:
-            return self._decline(identity_error, refund_quote.policy_refs)
-
-        requires_approval = refund_quote.approval_required
-
-        if requires_approval:
-            return BillingPolicyDecision(
-                final_action="create_ticket",
-                allowed=True,
-                max_refund_amount_usd=refund_quote.refund_amount_usd,
-                requires_approval=True,
-                decline_reason=refund_quote.reason if not refund_quote.eligible else None,
-                policy_refs=refund_quote.policy_refs,
-            )
-
-        if not refund_quote.eligible:
+        if tool_observation.status != "success":
             return self._decline(
-                refund_quote.reason,
-                refund_quote.policy_refs,
-                max_refund_amount_usd=refund_quote.refund_amount_usd,
+                tool_observation.error_message
+                or "Billing tool did not complete successfully.",
+                action_plan.required_policy_refs,
             )
 
         return BillingPolicyDecision(
             final_action=self._requested_final_action(action_plan),
             allowed=True,
-            max_refund_amount_usd=refund_quote.refund_amount_usd,
+            max_refund_amount_usd=(
+                action_plan.proposed_refund_amount_usd or Decimal("0.00")
+            ),
+            approved_refund_amount_usd=action_plan.proposed_refund_amount_usd,
             requires_approval=False,
-            policy_refs=refund_quote.policy_refs,
+            policy_refs=action_plan.required_policy_refs,
         )
 
     def _evaluate_refund_window(
@@ -363,22 +346,6 @@ class PolicyEngine:
 
         return None
 
-    def _validate_quote_matches_context(
-        self,
-        customer_context: CustomerContext,
-        refund_quote: RefundQuoteResponse,
-    ) -> str | None:
-        if refund_quote.customer_id != customer_context.customer_id:
-            return "Refund quote customer_id does not match the loaded customer context."
-
-        if refund_quote.order_id != customer_context.order_id:
-            return "Refund quote order_id does not match the loaded customer context."
-
-        if refund_quote.invoice_id != customer_context.invoice_id:
-            return "Refund quote invoice_id does not match the loaded customer context."
-
-        return None
-
     def _decline(
         self,
         reason: str,
@@ -389,6 +356,7 @@ class PolicyEngine:
             final_action="decline",
             allowed=False,
             max_refund_amount_usd=max_refund_amount_usd,
+            approved_refund_amount_usd=None,
             requires_approval=False,
             decline_reason=reason,
             policy_refs=policy_refs,

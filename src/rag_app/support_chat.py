@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from typing import Protocol
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
@@ -8,7 +9,6 @@ from pydantic import BaseModel, Field
 from src.rag_app.context_service import ContextService
 from src.rag_app.models import CustomerContext, SupportSession, SupportTurnResult
 from src.rag_app.repositories import CustomerNotFoundError
-from src.rag_app.support_orchestrator import SupportOrchestrator
 
 
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -37,7 +37,17 @@ GENERAL_POLICY_PATTERN = re.compile(
 
 
 class SupportSessionNotFoundError(Exception):
-    """Raised when a caller tries to resume a session that does not exist."""
+    pass
+
+
+class SupportWorkflowOrchestrator(Protocol):
+    def run_refund_state_machine(
+        self,
+        session: SupportSession,
+        customer_context: CustomerContext,
+        latest_user_message: str,
+    ) -> SupportTurnResult:
+        ...
 
 
 class SupportChatRequest(BaseModel):
@@ -53,8 +63,6 @@ class SupportChatResponse(BaseModel):
 
 
 class InMemorySupportSessionStore:
-    """Tiny process-local session store for the prototype chat flow."""
-
     def __init__(self) -> None:
         self._sessions: dict[str, SupportSession] = {}
 
@@ -85,17 +93,15 @@ class InMemorySupportSessionStore:
 
 
 class SupportChatSessionService:
-    """Handle conversational session bootstrap before refund orchestration."""
-
     def __init__(
         self,
         session_store: InMemorySupportSessionStore,
         context_service: ContextService,
-        support_orchestrator: SupportOrchestrator | None = None,
+        workflow_orchestrator: SupportWorkflowOrchestrator | None = None,
     ) -> None:
         self._session_store = session_store
         self._context_service = context_service
-        self._support_orchestrator = support_orchestrator
+        self._workflow_orchestrator = workflow_orchestrator
 
     def handle_turn(self, message: str, session_id: str | None = None) -> SupportChatResponse:
         session = self._session_store.get_or_create_session(session_id)
@@ -124,8 +130,8 @@ class SupportChatSessionService:
                     ),
                 )
 
-            if self._support_orchestrator is not None:
-                turn_result = self._support_orchestrator.run_refund_state_machine(
+            if self._workflow_orchestrator is not None:
+                turn_result = self._workflow_orchestrator.run_refund_state_machine(
                     session=session,
                     customer_context=customer_context,
                     latest_user_message=stripped_message,
@@ -321,12 +327,9 @@ def _build_pre_context_response(value: str) -> str | None:
 
     if _looks_like_general_policy_question(value):
         return (
-            "Sure. In general, NimbusNote refund eligibility depends on when the "
-            "charge happened and whether the service was used. Within 30 days, "
-            "unused service can be refunded up to 100%, and used service can be "
-            "refunded up to 50%. After 30 days, normal refunds aren’t available. "
-            "If you want me to check a specific order or take action, I’ll verify "
-            "your email and order ID first."
+            "Sure. I can help explain refund policy. If you want me to use the "
+            "selected support mode for a specific account or billing action, I’ll "
+            "verify your email and order ID first."
         )
 
     if _looks_like_account_action_request(value):

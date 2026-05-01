@@ -8,16 +8,16 @@ from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 
 from src.rag_app import demo_api
-from src.rag_app.billing_service import DEMO_TODAY, BillingService
+from src.rag_app.billing_service import BillingService
 from src.rag_app.context_service import ContextService
+from src.rag_app.orchestrators import GovernedSupportOrchestrator
 from src.rag_app.models import ActionPlan
-from src.rag_app.policy_engine import PolicyEngine
+from src.rag_app.policy_engine import DEMO_TODAY, PolicyEngine
 from src.rag_app.repositories import CustomerRepository, InvoiceRepository, OrderRepository
 from src.rag_app.support_chat import (
     InMemorySupportSessionStore,
     SupportChatSessionService,
 )
-from src.rag_app.support_orchestrator import SupportOrchestrator
 
 
 class RefundFlowRetriever:
@@ -105,7 +105,7 @@ class ScenarioResponder:
             )
 
         if final_action == "quote_only":
-            amount = tool_summary["output_summary"]["refund_amount_usd"]
+            amount = policy_summary["pretool_decision"]["approved_refund_amount_usd"]
             return (
                 f"I checked the policy for that order. The refundable amount is "
                 f"${amount}."
@@ -138,7 +138,7 @@ def build_refund_flow_service() -> SupportChatSessionService:
             order_repository=order_repository,
             invoice_repository=invoice_repository,
         ),
-        support_orchestrator=SupportOrchestrator(
+        workflow_orchestrator=GovernedSupportOrchestrator(
             retriever=RefundFlowRetriever(),
             planner=ScenarioPlanner(),
             responder=ScenarioResponder(),
@@ -146,7 +146,6 @@ def build_refund_flow_service() -> SupportChatSessionService:
             billing_service=BillingService(
                 order_repository=order_repository,
                 invoice_repository=invoice_repository,
-                today=DEMO_TODAY,
             ),
         ),
     )
@@ -154,23 +153,23 @@ def build_refund_flow_service() -> SupportChatSessionService:
 
 class SupportRefundFlowApiTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.original_support_chat_service = demo_api.support_chat_service
-        demo_api.support_chat_service = build_refund_flow_service()
+        self.original_governed_chat_service = demo_api.governed_chat_service
+        demo_api.governed_chat_service = build_refund_flow_service()
         self.client = TestClient(demo_api.app)
 
     def tearDown(self) -> None:
-        demo_api.support_chat_service = self.original_support_chat_service
+        demo_api.governed_chat_service = self.original_governed_chat_service
 
     def bootstrap_customer_session(self, email: str, order_id: str) -> str:
         first_response = self.client.post(
-            "/api/support/chat",
+            "/api/chat/governed",
             json={"message": "hello"},
         )
         self.assertEqual(first_response.status_code, 200)
         session_id = first_response.json()["session"]["session_id"]
 
         email_response = self.client.post(
-            "/api/support/chat",
+            "/api/chat/governed",
             json={"message": email, "session_id": session_id},
         )
         self.assertEqual(email_response.status_code, 200)
@@ -181,7 +180,7 @@ class SupportRefundFlowApiTests(unittest.TestCase):
         self.assertIn("order ID", email_response.json()["assistant_message"])
 
         order_response = self.client.post(
-            "/api/support/chat",
+            "/api/chat/governed",
             json={"message": order_id, "session_id": session_id},
         )
         self.assertEqual(order_response.status_code, 200)
@@ -196,7 +195,7 @@ class SupportRefundFlowApiTests(unittest.TestCase):
         )
 
         response = self.client.post(
-            "/api/support/chat",
+            "/api/chat/governed",
             json={"message": "Please issue my allowed refund.", "session_id": session_id},
         )
 
@@ -209,6 +208,7 @@ class SupportRefundFlowApiTests(unittest.TestCase):
             turn_result["tool_summary"]["output_summary"]["status"],
             "issued",
         )
+        self.assertEqual(turn_result["verification_result"]["status"], "pass")
         self.assertIn("processed the eligible refund", turn_result["assistant_message"])
 
     def test_ben_loaded_session_returns_refund_quote_only(self) -> None:
@@ -218,19 +218,24 @@ class SupportRefundFlowApiTests(unittest.TestCase):
         )
 
         response = self.client.post(
-            "/api/support/chat",
+            "/api/chat/governed",
             json={"message": "Can you quote my refund?", "session_id": session_id},
         )
 
         self.assertEqual(response.status_code, 200)
         turn_result = response.json()["turn_result"]
         self.assertEqual(turn_result["policy_summary"]["final_action"], "quote_only")
-        self.assertEqual(turn_result["tool_summary"]["tool_name"], "quote_refund")
+        self.assertEqual(turn_result["tool_summary"]["tool_name"], "get_billing_snapshot")
         self.assertEqual(turn_result["tool_summary"]["status"], "success")
         self.assertEqual(
-            str(turn_result["tool_summary"]["output_summary"]["refund_amount_usd"]),
+            str(
+                turn_result["policy_summary"]["pretool_decision"][
+                    "approved_refund_amount_usd"
+                ]
+            ),
             "480.00",
         )
+        self.assertEqual(turn_result["verification_result"]["status"], "pass")
 
     def test_chloe_loaded_session_creates_approval_ticket(self) -> None:
         session_id = self.bootstrap_customer_session(
@@ -239,7 +244,7 @@ class SupportRefundFlowApiTests(unittest.TestCase):
         )
 
         response = self.client.post(
-            "/api/support/chat",
+            "/api/chat/governed",
             json={"message": "Please refund 1200 dollars.", "session_id": session_id},
         )
 
@@ -252,6 +257,7 @@ class SupportRefundFlowApiTests(unittest.TestCase):
             "create_approval_ticket",
         )
         self.assertEqual(turn_result["tool_summary"]["status"], "success")
+        self.assertEqual(turn_result["verification_result"]["status"], "pass")
         self.assertIn("approval ticket", turn_result["assistant_message"])
 
     def test_diego_fourth_customer_old_refund_is_declined(self) -> None:
@@ -261,7 +267,7 @@ class SupportRefundFlowApiTests(unittest.TestCase):
         )
 
         response = self.client.post(
-            "/api/support/chat",
+            "/api/chat/governed",
             json={"message": "Please issue a 50 dollar refund.", "session_id": session_id},
         )
 
@@ -270,6 +276,7 @@ class SupportRefundFlowApiTests(unittest.TestCase):
         self.assertEqual(turn_result["policy_summary"]["final_action"], "decline")
         self.assertFalse(turn_result["policy_summary"]["allowed"])
         self.assertEqual(turn_result["tool_summary"]["status"], "blocked")
+        self.assertEqual(turn_result["verification_result"]["status"], "pass")
         self.assertIn("after 30 days", turn_result["assistant_message"])
 
 

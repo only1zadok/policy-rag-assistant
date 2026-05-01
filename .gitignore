@@ -13,6 +13,9 @@ venv/
 # Local vector store
 data/chroma/
 
+# Local evaluation traces
+data/traces/
+
 # Tooling caches
 .pytest_cache/
 .mypy_cache/

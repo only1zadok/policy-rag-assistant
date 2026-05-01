@@ -14,7 +14,10 @@ RefundStatus = Literal[
     "requires_approval",
     "declined",
 ]
+SupportMode = Literal["prompted", "governed"]
+
 SupportStage = Literal["awaiting_email", "awaiting_order", "intent"]
+
 BillingFinalAction = Literal[
     "answer_only",
     "quote_only",
@@ -35,8 +38,6 @@ PiiType = Literal["card_number", "cvv", "government_id"]
 
 
 class StrictBaseModel(BaseModel):
-    """Keep domain contracts explicit while the prototype is still small."""
-
     model_config = ConfigDict(extra="forbid")
 
 
@@ -82,6 +83,17 @@ class CustomerContext(StrictBaseModel):
     refund_status: RefundStatus
 
 
+class BillingSnapshot(StrictBaseModel):
+    customer_id: str
+    order_id: str
+    invoice_id: str
+    charge_amount_usd: Decimal
+    charge_date: date
+    service_used: bool
+    refund_status: RefundStatus
+    invoice_status: Literal["paid", "open", "void"] = "paid"
+
+
 class SupportSession(StrictBaseModel):
     session_id: str
     customer_email: str | None = None
@@ -91,17 +103,6 @@ class SupportSession(StrictBaseModel):
     active_invoice_id: str | None = None
     current_stage: SupportStage = "awaiting_email"
     trace_id: str
-
-
-class RefundQuoteResponse(StrictBaseModel):
-    customer_id: str
-    order_id: str
-    invoice_id: str
-    eligible: bool
-    refund_amount_usd: Decimal
-    approval_required: bool
-    reason: str
-    policy_refs: list[str] = Field(default_factory=list)
 
 
 class RefundIssueResponse(StrictBaseModel):
@@ -154,6 +155,7 @@ class BillingPolicyDecision(StrictBaseModel):
     final_action: BillingFinalAction
     allowed: bool
     max_refund_amount_usd: Decimal
+    approved_refund_amount_usd: Decimal | None = None
     requires_approval: bool
     decline_reason: str | None = None
     policy_refs: list[str] = Field(default_factory=list)
@@ -200,6 +202,8 @@ class SupportTurnResult(StrictBaseModel):
     policy_summary: PolicySummary
     tool_summary: ToolObservation
     action_plan: ActionPlan | None = None
+    verification_result: VerificationResult | None = None
+    mode: SupportMode | None = None
 
 
 class VerificationResult(StrictBaseModel):
@@ -212,6 +216,7 @@ class VerificationResult(StrictBaseModel):
 class TraceRecord(StrictBaseModel):
     trace_id: str
     session_id: str
+    mode: SupportMode | None = None
     scenario_id: str | None = None
     config_id: str | None = None
     customer_email: str | None = None
