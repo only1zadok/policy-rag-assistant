@@ -1,4 +1,4 @@
-# Policy RAG Assistant
+# Policy RAG Assistant Version 1.0
 
 Policy RAG Assistant is a local Python prototype for comparing two customer-support architectures over the same synthetic NimbusNote billing and PII domain.
 
